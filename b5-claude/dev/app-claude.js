@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import { Reflector } from 'three/addons/objects/Reflector.js';
 import { computeBoundsTree, acceleratedRaycast } from 'three-mesh-bvh';
 
 THREE.BufferGeometry.prototype.computeBoundsTree = computeBoundsTree;
@@ -76,6 +77,58 @@ function finish(mesh) {
   matCache.set(m, out); mesh.material = out;
 }
 
+
+// ---------- glossy porcelain floor: real mirror reflection of windows and lamps, faded by a fresnel term ----------
+const GLOSSY = /^Grout and ceramic tiles · (Entry \/ Living \/ Dining|Main Bedroom|Bedroom 1|Bedroom 2|Secondary Bedroom|Kitchen)$/;
+const FloorShader = {
+  name: 'B5FloorReflection',
+  uniforms: { color: { value: null }, tDiffuse: { value: null }, textureMatrix: { value: null }, strength: { value: 1 } },
+  vertexShader: `uniform mat4 textureMatrix; varying vec4 vUv; varying vec3 vW;
+    #include <common>
+    #include <logdepthbuf_pars_vertex>
+    void main(){ vUv = textureMatrix * vec4(position,1.0); vec4 w = modelMatrix*vec4(position,1.0); vW=w.xyz;
+      gl_Position = projectionMatrix * viewMatrix * w;
+      #include <logdepthbuf_vertex>
+    }`,
+  fragmentShader: `uniform vec3 color; uniform sampler2D tDiffuse; uniform float strength; varying vec4 vUv; varying vec3 vW;
+    #include <logdepthbuf_pars_fragment>
+    void main(){
+      #include <logdepthbuf_fragment>
+      vec3 uvw = vUv.xyz / vUv.w; vec2 d = vec2(0.0015, 0.0025);
+      vec3 r = texture2D(tDiffuse, uvw.xy).rgb*0.4 + texture2D(tDiffuse, uvw.xy+d).rgb*0.15 + texture2D(tDiffuse, uvw.xy-d).rgb*0.15
+             + texture2D(tDiffuse, uvw.xy+vec2(d.x,-d.y)).rgb*0.15 + texture2D(tDiffuse, uvw.xy+vec2(-d.x,d.y)).rgb*0.15;
+      vec3 v = normalize(cameraPosition - vW); float c = clamp(v.y, 0.0, 1.0);
+      float F = 0.05 + 0.55*pow(1.0-c, 5.0);
+      gl_FragColor = vec4(r * F * strength * color, 1.0);
+      #include <tonemapping_fragment>
+      #include <colorspace_fragment>
+    }`,
+};
+let floorMirror = null;
+function buildFloorMirror(model) {
+  const pos = [];
+  const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
+  model.traverse((o) => {
+    if (!o.isMesh || !GLOSSY.test(o.material.name || '')) return;
+    const g = o.geometry, P = g.attributes.position, I = g.index;
+    const n = I ? I.count : P.count;
+    for (let i = 0; i < n; i += 3) {
+      const ia = I ? I.getX(i) : i, ib = I ? I.getX(i + 1) : i + 1, ic = I ? I.getX(i + 2) : i + 2;
+      a.fromBufferAttribute(P, ia).applyMatrix4(o.matrixWorld); b.fromBufferAttribute(P, ib).applyMatrix4(o.matrixWorld); c.fromBufferAttribute(P, ic).applyMatrix4(o.matrixWorld);
+      if (Math.max(a.y, b.y, c.y) > 0.03) continue;
+      pos.push(a.x, -a.z, 0, b.x, -b.z, 0, c.x, -c.z, 0);
+    }
+  });
+  if (!pos.length) return;
+  const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  const k = mobile ? 0.5 : 0.75;
+  floorMirror = new Reflector(geo, { shader: FloorShader, textureWidth: innerWidth * k * devicePixelRatio, textureHeight: innerHeight * k * devicePixelRatio, clipBias: 0.003, multisample: 0, color: 0xffffff });
+  floorMirror.material.transparent = true; floorMirror.material.blending = THREE.AdditiveBlending; floorMirror.material.depthWrite = false;
+  floorMirror.material.uniforms.strength.value = +(Q.get('refl') || 1);
+  floorMirror.rotation.x = -Math.PI / 2; floorMirror.position.y = 0.002; floorMirror.renderOrder = 1;
+  scene.add(floorMirror);
+}
+
 // ---------- viewpoints ----------
 const ROOMS = [['A_entry', '玄關'], ['B_living', '客餐廳'], ['C2_kitchen', '廚房'], ['D_bath', '主浴'], ['E_bedroom', '主臥'], ['F_balcony', '陽台']];
 const EYE = 1.5, RADIUS = 0.22;
@@ -92,6 +145,7 @@ const highParts = [];
 function setTop(on) {
   state.top = on;
   highParts.forEach((o) => (o.visible = !on));
+  if (floorMirror) floorMirror.visible = !on;
   document.querySelectorAll('#rooms .btn').forEach((b) => b.classList.toggle('on', on ? b.dataset.k === 'top' : false));
   $('joy').style.display = on ? 'none' : '';
 }
@@ -140,6 +194,7 @@ Promise.all([
     if (b.min.y > 2.0 || /^Ceiling ·|beam|drop|Flush LED|conduit|pipe|soffit|Smoke|vent|heater|grille|Panasonic/i.test(n)) highParts.push(o);
     if (b.min.y < 1.6 && b.max.y > 0.12) { o.geometry.computeBoundsTree(); colliders.push(o); }
   });
+  buildFloorMirror(model);
   const rooms = $('rooms');
   for (const [k, label] of ROOMS) {
     const b = document.createElement('button'); b.className = 'btn'; b.textContent = label; b.dataset.k = k;
@@ -149,7 +204,7 @@ Promise.all([
   t.onclick = () => setTop(!state.top); rooms.appendChild(t);
   goTo(Q.get('room') || 'A_entry');
   $('load').remove();
-  window.__b5 = { THREE, scene, camera, state, doors, goTo, renderer };
+  window.__b5 = { THREE, scene, camera, state, doors, goTo, renderer, pickDoor, keys };
   window.__b5ready = true;
 }).catch((e) => { $('msg').textContent = '模型載入失敗：' + e.message; console.error(e); });
 
@@ -163,7 +218,16 @@ const ray = new THREE.Raycaster();
 function pickDoor(ndcX, ndcY) {
   ray.setFromCamera({ x: ndcX, y: ndcY }, camera); ray.far = 3.5; ray.firstHitOnly = true;
   const hits = ray.intersectObjects(colliders, false);
-  const h = hits[0]; if (h && h.object.userData.door) { toggleDoor(h.object.userData.door); return true; }
+  const h = hits[0]; if (!h) return false;
+  let door = h.object.userData.door;
+  if (!door) {  // tapped the frame or the wall right beside a door: take the nearest door within reach
+    let best = 1.25;
+    for (const d of doors) {
+      const dist = Math.hypot(h.point.x - d.pivot.position.x, h.point.z - d.pivot.position.z);
+      if (dist < best) { best = dist; door = d; }
+    }
+  }
+  if (door) { toggleDoor(door); return true; }
   return false;
 }
 function useAhead() { pickDoor(0, 0); }
