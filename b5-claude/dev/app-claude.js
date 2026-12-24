@@ -26,7 +26,7 @@ const scene = new THREE.Scene();
 const ENV = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
 
 // dusk sky seen through the windows (rendered from the .blend world, stored x60)
-new THREE.TextureLoader().load('sky-claude.jpg?v=1798131924', (t) => {
+new THREE.TextureLoader().load('sky-claude.jpg?v=1798132017', (t) => {
   t.mapping = THREE.EquirectangularReflectionMapping; t.colorSpace = THREE.SRGBColorSpace;
   scene.background = t; scene.backgroundIntensity = +(Q.get('sky') || 1.0);
 });
@@ -176,9 +176,9 @@ const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
 const texLoader = new THREE.TextureLoader();
 const bar = $('bar').firstElementChild;
 Promise.all([
-  fetch('scene-claude.json?v=1798131924').then((r) => r.json()),
-  new Promise((res, rej) => texLoader.load('lm-claude.jpg?v=1798131924', res, undefined, rej)),
-  new Promise((res, rej) => loader.load('b5-claude.glb?v=1798131924', res, (e) => {
+  fetch('scene-claude.json?v=1798132017').then((r) => r.json()),
+  new Promise((res, rej) => texLoader.load('lm-claude.jpg?v=1798132017', res, undefined, rej)),
+  new Promise((res, rej) => loader.load('b5-claude.glb?v=1798132017', res, (e) => {
     if (e.total) bar.style.width = (100 * e.loaded / e.total).toFixed(0) + '%';
   }, rej)),
 ]).then(([info, lm, gltf]) => {
@@ -306,7 +306,7 @@ function moveWithCollision(step) {
 // ---------- auto exposure, like the phone camera in the video: meter what is in view ----------
 const meterRay = new THREE.Raycaster(); meterRay.firstHitOnly = true;
 const srgb2lin = (v) => { v /= 255; return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
-let evCur = null; const EV_KEY = +(Q.get('key') || 0.42);
+let evCur = null; const EV_C = +(Q.get('evc') || 1.74), EV_A = +(Q.get('eva') || 0.29);  // fitted to the per-shot exposures that matched the video
 function meter() {
   if (!lmCPU) return null;
   let sum = 0, n = 0;
@@ -384,7 +384,7 @@ function tick() {
   }
   if (!Q.has('ev') && (hintTick % 6 === 0)) {
     const L = meter();
-    if (L) { const target = THREE.MathUtils.clamp(EV_KEY / L, 2.2, 14); evCur = evCur == null ? target : evCur + (target - evCur) * 0.25; renderer.toneMappingExposure = evCur; window.__ev = [L, target]; }
+    if (L) { const target = THREE.MathUtils.clamp(EV_C * Math.pow(L, -EV_A), 2.5, 12); evCur = evCur == null ? target : evCur + (target - evCur) * 0.25; renderer.toneMappingExposure = evCur; window.__ev = [L, target]; }
   }
   if (!state.top && (++hintTick % 10 === 0)) {
     ray.setFromCamera({ x: 0, y: 0 }, camera); ray.far = 2.6; ray.firstHitOnly = true;
