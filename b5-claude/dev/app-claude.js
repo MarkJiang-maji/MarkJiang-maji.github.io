@@ -23,9 +23,9 @@ view.appendChild(renderer.domElement);
 const scene = new THREE.Scene();
 
 // dusk sky seen through the windows (rendered from the .blend world, stored x60)
-new THREE.TextureLoader().load('sky-claude.jpg?v=1798131457', (t) => {
+new THREE.TextureLoader().load('sky-claude.jpg?v=1798131553', (t) => {
   t.mapping = THREE.EquirectangularReflectionMapping; t.colorSpace = THREE.SRGBColorSpace;
-  scene.background = t; scene.backgroundIntensity = +(Q.get('sky') || 0.16);
+  scene.background = t; scene.backgroundIntensity = +(Q.get('sky') || 1.0);
 });
 scene.background = new THREE.Color(0x15151c);
 
@@ -68,8 +68,9 @@ function finish(mesh) {
     else if (n === 'Main Bath' || /Walkthrough finish 27|tiles · Main Bath/.test(n)) patterned(m, TERRAZZO);
     else if (/woodgrain/.test(n)) { m.color.set(0xb4b1aa); m.roughness = 0.5; }
     else if (GLOSSY.test(n)) { m.color.set(0xe4e1dc); }
+    else if (/^(Entry \/ Living \/ Dining|Main Bedroom|Bedroom 1|Bedroom 2|Secondary Bedroom|Kitchen)$/.test(n)) { m.color.set(0xd8d3cb); m.userData.lmBoost = 1.6; }
     if (m.emissive && m.emissiveIntensity > 0 && m.emissive.getHex() !== 0) m.emissiveIntensity *= 0.6;
-    m.lightMap = LM; m.lightMapIntensity = LMI;
+    m.lightMap = LM; m.lightMapIntensity = LMI * (m.userData.lmBoost || 1);
     m.envMapIntensity = 0;
   }
   matCache.set(m, out); mesh.material = out;
@@ -122,7 +123,7 @@ function buildFloorMirror(model) {
   const k = mobile ? 0.5 : 0.75;
   floorMirror = new Reflector(geo, { shader: FloorShader, textureWidth: innerWidth * k * devicePixelRatio, textureHeight: innerHeight * k * devicePixelRatio, clipBias: 0.0005, multisample: 0, color: 0xffffff });
   floorMirror.material.transparent = true; floorMirror.material.blending = THREE.AdditiveBlending; floorMirror.material.depthWrite = false;
-  floorMirror.material.uniforms.strength.value = +(Q.get('refl') || 1);
+  floorMirror.material.uniforms.strength.value = +(Q.get('refl') || 1.3);
   floorMirror.rotation.x = -Math.PI / 2; floorMirror.position.y = 0.003; floorMirror.renderOrder = 1;
   scene.add(floorMirror);
 }
@@ -170,9 +171,9 @@ const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
 const texLoader = new THREE.TextureLoader();
 const bar = $('bar').firstElementChild;
 Promise.all([
-  fetch('scene-claude.json?v=1798131457').then((r) => r.json()),
-  new Promise((res, rej) => texLoader.load('lm-claude.jpg?v=1798131457', res, undefined, rej)),
-  new Promise((res, rej) => loader.load('b5-claude.glb?v=1798131457', res, (e) => {
+  fetch('scene-claude.json?v=1798131553').then((r) => r.json()),
+  new Promise((res, rej) => texLoader.load('lm-claude.jpg?v=1798131553', res, undefined, rej)),
+  new Promise((res, rej) => loader.load('b5-claude.glb?v=1798131553', res, (e) => {
     if (e.total) bar.style.width = (100 * e.loaded / e.total).toFixed(0) + '%';
   }, rej)),
 ]).then(([info, lm, gltf]) => {
