@@ -28,7 +28,7 @@ const scene = new THREE.Scene();
 const ENV = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
 
 // dusk sky seen through the windows (rendered from the .blend world, stored x60)
-new THREE.TextureLoader().load('sky-claude.jpg?v=1798134555', (t) => {
+new THREE.TextureLoader().load('sky-claude.jpg?v=1798134636', (t) => {
   t.mapping = THREE.EquirectangularReflectionMapping; t.colorSpace = THREE.SRGBColorSpace;
   scene.background = t; scene.backgroundIntensity = +(Q.get('sky') || 2.4);
 });
@@ -90,7 +90,7 @@ function finish(mesh) {
 const GLOSSY = /^Grout and ceramic tiles · (Entry \/ Living \/ Dining|Main Bedroom|Bedroom 1|Bedroom 2|Secondary Bedroom|Kitchen)$/;
 const FloorShader = {
   name: 'B5FloorReflection',
-  uniforms: { color: { value: null }, tDiffuse: { value: null }, textureMatrix: { value: null }, strength: { value: 1 } },
+  uniforms: { color: { value: null }, tDiffuse: { value: null }, textureMatrix: { value: null }, strength: { value: 1 }, expo: { value: 5 } },
   vertexShader: `uniform mat4 textureMatrix; varying vec4 vUv; varying vec3 vW;
     #include <common>
     #include <logdepthbuf_pars_vertex>
@@ -98,7 +98,7 @@ const FloorShader = {
       gl_Position = projectionMatrix * viewMatrix * w;
       #include <logdepthbuf_vertex>
     }`,
-  fragmentShader: `uniform vec3 color; uniform sampler2D tDiffuse; uniform float strength; varying vec4 vUv; varying vec3 vW;
+  fragmentShader: `uniform vec3 color; uniform sampler2D tDiffuse; uniform float strength; uniform float expo; varying vec4 vUv; varying vec3 vW;
     #include <logdepthbuf_pars_fragment>
     void main(){
       #include <logdepthbuf_fragment>
@@ -107,9 +107,10 @@ const FloorShader = {
              + texture2D(tDiffuse, uvw.xy+vec2(d.x,-d.y)).rgb*0.15 + texture2D(tDiffuse, uvw.xy+vec2(-d.x,d.y)).rgb*0.15;
       vec3 v = normalize(cameraPosition - vW); float c = clamp(v.y, 0.0, 1.0);
       float F = 0.10 + 0.62*pow(1.0-c, 4.0);
-      r = r / (1.0 + 0.8 * r);   // soft cap so the reflected sky and lamps stay coloured instead of clipping to white
-      gl_FragColor = vec4(r * F * strength * color, 1.0);
-      #include <tonemapping_fragment>
+      // the reflection is added on top of an already exposed floor, so expose it here and keep it soft,
+      // otherwise the reflected sky and lamps clip to white
+      vec3 d = (1.0 - exp(-r * expo * 0.6)) * F * strength * 0.55;
+      gl_FragColor = vec4(d * color, 1.0);
       #include <colorspace_fragment>
     }`,
 };
@@ -133,7 +134,7 @@ function buildFloorMirror(model) {
   const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   const k = mobile ? 0.5 : 0.75;
   floorMirror = new Reflector(geo, { shader: FloorShader, textureWidth: innerWidth * k * devicePixelRatio, textureHeight: innerHeight * k * devicePixelRatio, clipBias: 0.0005, multisample: 0, color: 0xffffff });
-  floorMirror.material.transparent = true; floorMirror.material.blending = THREE.AdditiveBlending; floorMirror.material.depthWrite = false;
+  floorMirror.material.transparent = true; floorMirror.material.toneMapped = false; floorMirror.material.blending = THREE.AdditiveBlending; floorMirror.material.depthWrite = false;
   floorMirror.material.uniforms.strength.value = +(Q.get('refl') || 1.6);
   floorMirror.rotation.x = -Math.PI / 2; floorMirror.position.y = 0.003; floorMirror.renderOrder = 1;
   scene.add(floorMirror);
@@ -227,9 +228,9 @@ const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
 const texLoader = new THREE.TextureLoader();
 const bar = $('bar').firstElementChild;
 Promise.all([
-  fetch('scene-claude.json?v=1798134555').then((r) => r.json()),
-  new Promise((res, rej) => texLoader.load('lm-claude.jpg?v=1798134555', res, undefined, rej)),
-  new Promise((res, rej) => loader.load('b5-claude.glb?v=1798134555', res, (e) => {
+  fetch('scene-claude.json?v=1798134636').then((r) => r.json()),
+  new Promise((res, rej) => texLoader.load('lm-claude.jpg?v=1798134636', res, undefined, rej)),
+  new Promise((res, rej) => loader.load('b5-claude.glb?v=1798134636', res, (e) => {
     if (e.total) bar.style.width = (100 * e.loaded / e.total).toFixed(0) + '%';
   }, rej)),
 ]).then(([info, lm, gltf]) => {
@@ -467,6 +468,7 @@ function tick() {
     const near = h && (h.object.userData.door || doors.some((d) => Math.hypot(h.point.x - d.pivot.position.x, h.point.z - d.pivot.position.z) < 1.25));
     doorTip.style.opacity = near ? '1' : '0';
   }
+  if (floorMirror) floorMirror.material.uniforms.expo.value = renderer.toneMappingExposure;
   renderer.render(scene, camera);
 }
 renderer.setAnimationLoop(tick);
