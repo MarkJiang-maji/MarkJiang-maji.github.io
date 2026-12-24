@@ -26,7 +26,7 @@ const scene = new THREE.Scene();
 const ENV = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
 
 // dusk sky seen through the windows (rendered from the .blend world, stored x60)
-new THREE.TextureLoader().load('sky-claude.jpg?v=1798133245', (t) => {
+new THREE.TextureLoader().load('sky-claude.jpg?v=1798133399', (t) => {
   t.mapping = THREE.EquirectangularReflectionMapping; t.colorSpace = THREE.SRGBColorSpace;
   scene.background = t; scene.backgroundIntensity = +(Q.get('sky') || 1.5);
 });
@@ -50,8 +50,9 @@ const BRICK = `{ float u=(vWP.x+vWP.z)/0.227, v=vWP.y/0.06, r=floor(v); u+=mod(r
   vec2 cell=vec2(floor(u),r); float fu=fract(u), fv=fract(v);
   float s=h21(cell); vec3 c=mix(vec3(0.07,0.065,0.06),vec3(0.5,0.45,0.38),s);
   if(fu<0.02||fv<0.07) c=vec3(0.35,0.33,0.3); diffuseColor.rgb=c; }`;
-const TERRAZZO = `{ vec2 q=floor(vWP.xz*140.0); float s=h21(q);
-  vec3 c=s<0.25?vec3(0.1):(s<0.55?vec3(0.3):(s<0.85?vec3(0.46,0.46,0.45):vec3(0.74,0.74,0.72))); diffuseColor.rgb=c; }`;
+const TERRAZZO = `{ vec2 q=floor(vWP.xz*210.0); float s=h21(q); float t=h21(q+17.0);
+  vec3 c=s<0.2?vec3(0.2,0.2,0.21):(s<0.55?vec3(0.36,0.36,0.37):(s<0.88?vec3(0.5,0.5,0.49):vec3(0.66,0.65,0.63)));
+  diffuseColor.rgb=mix(c, vec3(0.42), 0.25*t); }`;
 
 let LM = null, LMI = Math.PI, lmCPU = null, lmScale = 1;
 const matCache = new Map();
@@ -177,9 +178,9 @@ const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
 const texLoader = new THREE.TextureLoader();
 const bar = $('bar').firstElementChild;
 Promise.all([
-  fetch('scene-claude.json?v=1798133245').then((r) => r.json()),
-  new Promise((res, rej) => texLoader.load('lm-claude.jpg?v=1798133245', res, undefined, rej)),
-  new Promise((res, rej) => loader.load('b5-claude.glb?v=1798133245', res, (e) => {
+  fetch('scene-claude.json?v=1798133399').then((r) => r.json()),
+  new Promise((res, rej) => texLoader.load('lm-claude.jpg?v=1798133399', res, undefined, rej)),
+  new Promise((res, rej) => loader.load('b5-claude.glb?v=1798133399', res, (e) => {
     if (e.total) bar.style.width = (100 * e.loaded / e.total).toFixed(0) + '%';
   }, rej)),
 ]).then(([info, lm, gltf]) => {
@@ -307,7 +308,7 @@ function moveWithCollision(step) {
 // ---------- auto exposure, like the phone camera in the video: meter what is in view ----------
 const meterRay = new THREE.Raycaster(); meterRay.firstHitOnly = true;
 const srgb2lin = (v) => { v /= 255; return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
-let evCur = null; const EV_C = +(Q.get('evc') || 1.74), EV_A = +(Q.get('eva') || 0.29);  // fitted to the per-shot exposures that matched the video
+let evCur = null; const EV_C = +(Q.get('evc') || 1.9), EV_A = +(Q.get('eva') || 0.29);  // fitted to the per-shot exposures that matched the video
 function meter() {
   if (!lmCPU) return null;
   let sum = 0, n = 0;
