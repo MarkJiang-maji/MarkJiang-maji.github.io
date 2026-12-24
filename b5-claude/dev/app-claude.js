@@ -65,8 +65,6 @@ function finish(mesh) {
     out = new THREE.MeshPhysicalMaterial({ name: n, color: /Shower/.test(n) ? 0xdfeeee : 0x2a3438, transparent: true,
       opacity: /Shower/.test(n) ? 0.12 : 0.18, roughness: 0.04, depthWrite: false, envMapIntensity: 0 });
     mesh.renderOrder = 2;
-  } else if (/exterior/i.test(n)) {
-    out = new THREE.MeshBasicMaterial({ name: n, color: 0x3a3a3c });
   } else if (/Flush LED diffuser/.test(n)) {
     out = new THREE.MeshBasicMaterial({ name: n, color: new THREE.Color(1.0, 0.95, 0.88).multiplyScalar(1.6) });
   } else {
@@ -175,9 +173,9 @@ const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
 const texLoader = new THREE.TextureLoader();
 const bar = $('bar').firstElementChild;
 Promise.all([
-  fetch('scene-claude.json?v=1798129923').then((r) => r.json()),
-  new Promise((res, rej) => texLoader.load('lm-claude.jpg?v=1798129923', res, undefined, rej)),
-  new Promise((res, rej) => loader.load('b5-claude.glb?v=1798129923', res, (e) => {
+  fetch('scene-claude.json?v=1798130379').then((r) => r.json()),
+  new Promise((res, rej) => texLoader.load('lm-claude.jpg?v=1798130379', res, undefined, rej)),
+  new Promise((res, rej) => loader.load('b5-claude.glb?v=1798130379', res, (e) => {
     if (e.total) bar.style.width = (100 * e.loaded / e.total).toFixed(0) + '%';
   }, rej)),
 ]).then(([info, lm, gltf]) => {
@@ -205,7 +203,8 @@ Promise.all([
   }
   const t = document.createElement('button'); t.className = 'btn'; t.textContent = '俯視'; t.dataset.k = 'top';
   t.onclick = () => setTop(!state.top); rooms.appendChild(t);
-  goTo(Q.get('room') || 'A_entry');
+  goTo(SHOT || Q.get('room') || 'A_entry');
+  if (SHOT) { const v = views[SHOT]; state.pitch = v[1][0] - Math.PI / 2; resize(); document.querySelectorAll('#top,#joy,#hint').forEach((e) => (e.style.display = 'none')); }
   $('load').remove();
   window.__b5 = { THREE, scene, camera, state, doors, goTo, renderer, pickDoor, keys, joy, setTop };
   window.__b5ready = true;
@@ -298,8 +297,11 @@ function moveWithCollision(step) {
 }
 
 // ---------- loop ----------
+const SHOT = Q.get('shot');   // ?shot=B_living: portrait 9:16 frame with the filmed lens, for side-by-side checks
 function resize() {
-  const w = innerWidth, h = innerHeight, asp = w / h;
+  let w = innerWidth, h = innerHeight;
+  if (SHOT) { w = Math.round(h * 9 / 16); renderer.domElement.style.width = w + 'px'; renderer.domElement.style.margin = '0 auto'; }
+  const asp = w / h;
   renderer.setPixelRatio(PR); renderer.setSize(w, h, false); camera.aspect = asp;
   // some browsers hand back a smaller drawing buffer than asked for (memory caps on phones and remote
   // browsers); rendering at the asked size would then show only one corner, so match what we got
@@ -310,11 +312,14 @@ function resize() {
   }
   // portrait phones: keep ~84 deg across like the filmed video; landscape: 62 deg tall
   camera.fov = asp < 1 ? THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(42)) / asp)) : 62;
+  if (SHOT && views[SHOT]) camera.fov = THREE.MathUtils.radToDeg(2 * Math.atan(18 / views[SHOT][2]));
   camera.updateProjectionMatrix();
 }
 addEventListener('resize', resize); resize();
 
 const clock = new THREE.Clock();
+let hintTick = 0;
+const doorTip = document.createElement('div'); doorTip.id = 'doortip'; doorTip.textContent = '點一下門就會開關'; document.body.appendChild(doorTip);
 const fwd = new THREE.Vector3(), right = new THREE.Vector3(), want = new THREE.Vector3();
 function tick() {
   const dt = Math.min(clock.getDelta(), 0.05);
@@ -348,6 +353,12 @@ function tick() {
     moveWithCollision(state.vel.clone().multiplyScalar(dt));
     camera.position.set(state.pos.x, EYE, state.pos.z);
     camera.rotation.set(state.pitch, state.yaw, 0);
+  }
+  if (!state.top && (++hintTick % 10 === 0)) {
+    ray.setFromCamera({ x: 0, y: 0 }, camera); ray.far = 2.6; ray.firstHitOnly = true;
+    const h = ray.intersectObjects(colliders, false)[0];
+    const near = h && (h.object.userData.door || doors.some((d) => Math.hypot(h.point.x - d.pivot.position.x, h.point.z - d.pivot.position.z) < 1.25));
+    doorTip.style.opacity = near ? '1' : '0';
   }
   renderer.render(scene, camera);
 }
