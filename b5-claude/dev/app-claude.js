@@ -21,12 +21,14 @@ renderer.setPixelRatio(PR);
 renderer.toneMapping = THREE.AgXToneMapping;
 renderer.toneMappingExposure = +(Q.get('ev') || 3.2);
 view.appendChild(renderer.domElement);
+// phones can drop the 3D context when memory runs low; say so instead of showing a frozen frame
+renderer.domElement.addEventListener('webglcontextlost', (e) => { e.preventDefault(); const d = document.createElement('div'); d.id = 'load'; d.innerHTML = '<div>3D 畫面被瀏覽器暫停了，請重新整理頁面。</div>'; document.body.appendChild(d); });
 const scene = new THREE.Scene();
 // reflections for metal and glossy parts only (lighting itself comes from the baked lightmap)
 const ENV = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
 
 // dusk sky seen through the windows (rendered from the .blend world, stored x60)
-new THREE.TextureLoader().load('sky-claude.jpg?v=1798134133', (t) => {
+new THREE.TextureLoader().load('sky-claude.jpg?v=1798134209', (t) => {
   t.mapping = THREE.EquirectangularReflectionMapping; t.colorSpace = THREE.SRGBColorSpace;
   scene.background = t; scene.backgroundIntensity = +(Q.get('sky') || 3.0);
 });
@@ -71,7 +73,7 @@ function finish(mesh) {
     if (/strip brick/.test(n)) patterned(m, BRICK);
     else if (n === 'Main Bath' || /Walkthrough finish 27|tiles · Main Bath/.test(n)) patterned(m, TERRAZZO);
     else if (/woodgrain/.test(n)) { m.color.set(0xb4b1aa); m.roughness = 0.5; }
-    else if (GLOSSY.test(n)) { m.color.set(0xe4e1dc); }
+    else if (GLOSSY.test(n)) { m.color.set(0xe6e3de); m.userData.lmBoost = 1.2; }
     else if (n === 'Service Balcony' || n === 'Secondary Ensuite' || n === 'Guest Bath') { m.color.set(0x8f8a82); m.userData.lmBoost = 1.8; }
     else if (/^(Entry \/ Living \/ Dining|Main Bedroom|Bedroom 1|Bedroom 2|Secondary Bedroom|Kitchen)$/.test(n)) { m.color.set(0xe4e1dc); m.userData.lmBoost = 2.4; }
     if (m.emissive && m.emissiveIntensity > 0 && m.emissive.getHex() !== 0) m.emissiveIntensity *= 0.6;
@@ -195,9 +197,9 @@ const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
 const texLoader = new THREE.TextureLoader();
 const bar = $('bar').firstElementChild;
 Promise.all([
-  fetch('scene-claude.json?v=1798134133').then((r) => r.json()),
-  new Promise((res, rej) => texLoader.load('lm-claude.jpg?v=1798134133', res, undefined, rej)),
-  new Promise((res, rej) => loader.load('b5-claude.glb?v=1798134133', res, (e) => {
+  fetch('scene-claude.json?v=1798134209').then((r) => r.json()),
+  new Promise((res, rej) => texLoader.load('lm-claude.jpg?v=1798134209', res, undefined, rej)),
+  new Promise((res, rej) => loader.load('b5-claude.glb?v=1798134209', res, (e) => {
     if (e.total) bar.style.width = (100 * e.loaded / e.total).toFixed(0) + '%';
   }, rej)),
 ]).then(([info, lm, gltf]) => {
