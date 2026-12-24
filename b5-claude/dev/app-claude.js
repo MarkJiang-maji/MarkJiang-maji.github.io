@@ -26,7 +26,7 @@ const scene = new THREE.Scene();
 const ENV = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
 
 // dusk sky seen through the windows (rendered from the .blend world, stored x60)
-new THREE.TextureLoader().load('sky-claude.jpg?v=1798133608', (t) => {
+new THREE.TextureLoader().load('sky-claude.jpg?v=1798133733', (t) => {
   t.mapping = THREE.EquirectangularReflectionMapping; t.colorSpace = THREE.SRGBColorSpace;
   scene.background = t; scene.backgroundIntensity = +(Q.get('sky') || 1.5);
 });
@@ -179,9 +179,9 @@ const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
 const texLoader = new THREE.TextureLoader();
 const bar = $('bar').firstElementChild;
 Promise.all([
-  fetch('scene-claude.json?v=1798133608').then((r) => r.json()),
-  new Promise((res, rej) => texLoader.load('lm-claude.jpg?v=1798133608', res, undefined, rej)),
-  new Promise((res, rej) => loader.load('b5-claude.glb?v=1798133608', res, (e) => {
+  fetch('scene-claude.json?v=1798133733').then((r) => r.json()),
+  new Promise((res, rej) => texLoader.load('lm-claude.jpg?v=1798133733', res, undefined, rej)),
+  new Promise((res, rej) => loader.load('b5-claude.glb?v=1798133733', res, (e) => {
     if (e.total) bar.style.width = (100 * e.loaded / e.total).toFixed(0) + '%';
   }, rej)),
 ]).then(([info, lm, gltf]) => {
@@ -327,6 +327,22 @@ function meter() {
 }
 const meterExtra = [];
 
+
+// ---------- room names in the top view ----------
+const ROOM_LABELS = [['玄關', -3.4, 7.9], ['客餐廳', 1.9, 4.6], ['廚房', 3.9, 9.7], ['主臥', 8.2, 2.4], ['主浴', 8.4, 6.7],
+  ['臥室一', 5.0, 1.9], ['臥室二', 5.6, 7.5], ['次臥', 1.0, 10.5], ['客浴', 6.15, 5.45], ['次臥浴室', 3.9, 11.65], ['工作陽台', 7.2, 10.9]];
+const labelEls = ROOM_LABELS.map(([t]) => { const e = document.createElement('div'); e.className = 'rlabel'; e.textContent = t; document.body.appendChild(e); return e; });
+const lv = new THREE.Vector3();
+function placeLabels() {
+  ROOM_LABELS.forEach(([, x, y], i) => {
+    const e = labelEls[i];
+    if (!state.top) { e.style.display = 'none'; return; }
+    lv.set(x, 0.1, -y).project(camera);
+    e.style.display = 'block';
+    e.style.left = ((lv.x * 0.5 + 0.5) * innerWidth) + 'px'; e.style.top = ((0.5 - lv.y * 0.5) * innerHeight) + 'px';
+  });
+}
+
 // ---------- loop ----------
 const SHOT = Q.get('shot');   // ?shot=B_living: portrait 9:16 frame with the filmed lens, for side-by-side checks
 function resize() {
@@ -385,7 +401,9 @@ function tick() {
     camera.position.set(state.pos.x, EYE, state.pos.z);
     camera.rotation.set(state.pitch, state.yaw, 0);
   }
-  if (!Q.has('ev') && (hintTick % 6 === 0)) {
+  placeLabels();
+  if (state.top) renderer.toneMappingExposure = 7.5;
+  else if (!Q.has('ev') && (hintTick % 6 === 0)) {
     const L = meter();
     if (L) { const target = THREE.MathUtils.clamp(EV_C * Math.pow(L, -EV_A), 2.5, 12); evCur = evCur == null ? target : evCur + (target - evCur) * 0.25; renderer.toneMappingExposure = evCur; window.__ev = [L, target]; }
   }
