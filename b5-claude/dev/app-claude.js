@@ -23,7 +23,7 @@ view.appendChild(renderer.domElement);
 const scene = new THREE.Scene();
 
 // dusk sky seen through the windows (rendered from the .blend world, stored x60)
-new THREE.TextureLoader().load('sky-claude.jpg?v=1798131335', (t) => {
+new THREE.TextureLoader().load('sky-claude.jpg?v=1798131457', (t) => {
   t.mapping = THREE.EquirectangularReflectionMapping; t.colorSpace = THREE.SRGBColorSpace;
   scene.background = t; scene.backgroundIntensity = +(Q.get('sky') || 0.16);
 });
@@ -120,10 +120,10 @@ function buildFloorMirror(model) {
   if (!pos.length) return;
   const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   const k = mobile ? 0.5 : 0.75;
-  floorMirror = new Reflector(geo, { shader: FloorShader, textureWidth: innerWidth * k * devicePixelRatio, textureHeight: innerHeight * k * devicePixelRatio, clipBias: 0.003, multisample: 0, color: 0xffffff });
+  floorMirror = new Reflector(geo, { shader: FloorShader, textureWidth: innerWidth * k * devicePixelRatio, textureHeight: innerHeight * k * devicePixelRatio, clipBias: 0.0005, multisample: 0, color: 0xffffff });
   floorMirror.material.transparent = true; floorMirror.material.blending = THREE.AdditiveBlending; floorMirror.material.depthWrite = false;
   floorMirror.material.uniforms.strength.value = +(Q.get('refl') || 1);
-  floorMirror.rotation.x = -Math.PI / 2; floorMirror.position.y = 0.002; floorMirror.renderOrder = 1;
+  floorMirror.rotation.x = -Math.PI / 2; floorMirror.position.y = 0.003; floorMirror.renderOrder = 1;
   scene.add(floorMirror);
 }
 
@@ -170,9 +170,9 @@ const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
 const texLoader = new THREE.TextureLoader();
 const bar = $('bar').firstElementChild;
 Promise.all([
-  fetch('scene-claude.json?v=1798131335').then((r) => r.json()),
-  new Promise((res, rej) => texLoader.load('lm-claude.jpg?v=1798131335', res, undefined, rej)),
-  new Promise((res, rej) => loader.load('b5-claude.glb?v=1798131335', res, (e) => {
+  fetch('scene-claude.json?v=1798131457').then((r) => r.json()),
+  new Promise((res, rej) => texLoader.load('lm-claude.jpg?v=1798131457', res, undefined, rej)),
+  new Promise((res, rej) => loader.load('b5-claude.glb?v=1798131457', res, (e) => {
     if (e.total) bar.style.width = (100 * e.loaded / e.total).toFixed(0) + '%';
   }, rej)),
 ]).then(([info, lm, gltf]) => {
