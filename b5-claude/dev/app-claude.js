@@ -15,7 +15,8 @@ const Q = new URLSearchParams(location.search);
 
 // ---------- renderer / scene ----------
 const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-renderer.setPixelRatio(Math.min(devicePixelRatio, mobile ? 1.75 : 2));
+const PR = Math.min(devicePixelRatio, mobile ? 1.75 : 2);
+renderer.setPixelRatio(PR);
 renderer.toneMapping = THREE.AgXToneMapping;
 renderer.toneMappingExposure = +(Q.get('ev') || 3.2);
 view.appendChild(renderer.domElement);
@@ -174,9 +175,9 @@ const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
 const texLoader = new THREE.TextureLoader();
 const bar = $('bar').firstElementChild;
 Promise.all([
-  fetch('scene-claude.json?v=1798129788').then((r) => r.json()),
-  new Promise((res, rej) => texLoader.load('lm-claude.jpg?v=1798129788', res, undefined, rej)),
-  new Promise((res, rej) => loader.load('b5-claude.glb?v=1798129788', res, (e) => {
+  fetch('scene-claude.json?v=1798129923').then((r) => r.json()),
+  new Promise((res, rej) => texLoader.load('lm-claude.jpg?v=1798129923', res, undefined, rej)),
+  new Promise((res, rej) => loader.load('b5-claude.glb?v=1798129923', res, (e) => {
     if (e.total) bar.style.width = (100 * e.loaded / e.total).toFixed(0) + '%';
   }, rej)),
 ]).then(([info, lm, gltf]) => {
@@ -299,7 +300,14 @@ function moveWithCollision(step) {
 // ---------- loop ----------
 function resize() {
   const w = innerWidth, h = innerHeight, asp = w / h;
-  renderer.setSize(w, h, false); camera.aspect = asp;
+  renderer.setPixelRatio(PR); renderer.setSize(w, h, false); camera.aspect = asp;
+  // some browsers hand back a smaller drawing buffer than asked for (memory caps on phones and remote
+  // browsers); rendering at the asked size would then show only one corner, so match what we got
+  const gl = renderer.getContext(), cv = renderer.domElement;
+  if (gl.drawingBufferWidth < cv.width - 1 || gl.drawingBufferHeight < cv.height - 1) {
+    renderer.setPixelRatio(PR * Math.min(gl.drawingBufferWidth / cv.width, gl.drawingBufferHeight / cv.height));
+    renderer.setSize(w, h, false);
+  }
   // portrait phones: keep ~84 deg across like the filmed video; landscape: 62 deg tall
   camera.fov = asp < 1 ? THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(42)) / asp)) : 62;
   camera.updateProjectionMatrix();
