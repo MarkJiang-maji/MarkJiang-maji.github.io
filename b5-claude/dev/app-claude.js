@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { Reflector } from 'three/addons/objects/Reflector.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { computeBoundsTree, acceleratedRaycast } from 'three-mesh-bvh';
 
 THREE.BufferGeometry.prototype.computeBoundsTree = computeBoundsTree;
@@ -21,9 +22,11 @@ renderer.toneMapping = THREE.AgXToneMapping;
 renderer.toneMappingExposure = +(Q.get('ev') || 3.2);
 view.appendChild(renderer.domElement);
 const scene = new THREE.Scene();
+// reflections for metal and glossy parts only (lighting itself comes from the baked lightmap)
+scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
 
 // dusk sky seen through the windows (rendered from the .blend world, stored x60)
-new THREE.TextureLoader().load('sky-claude.jpg?v=1798131553', (t) => {
+new THREE.TextureLoader().load('sky-claude.jpg?v=1798131653', (t) => {
   t.mapping = THREE.EquirectangularReflectionMapping; t.colorSpace = THREE.SRGBColorSpace;
   scene.background = t; scene.backgroundIntensity = +(Q.get('sky') || 1.0);
 });
@@ -71,7 +74,8 @@ function finish(mesh) {
     else if (/^(Entry \/ Living \/ Dining|Main Bedroom|Bedroom 1|Bedroom 2|Secondary Bedroom|Kitchen)$/.test(n)) { m.color.set(0xd8d3cb); m.userData.lmBoost = 1.6; }
     if (m.emissive && m.emissiveIntensity > 0 && m.emissive.getHex() !== 0) m.emissiveIntensity *= 0.6;
     m.lightMap = LM; m.lightMapIntensity = LMI * (m.userData.lmBoost || 1);
-    m.envMapIntensity = 0;
+    m.envMapIntensity = m.metalness > 0.4 ? 0.55 : (m.roughness < 0.3 && !GLOSSY.test(n) ? 0.12 : 0);
+    if (m.metalness > 0.4) m.roughness = Math.max(m.roughness, 0.3);
   }
   matCache.set(m, out); mesh.material = out;
 }
@@ -171,9 +175,9 @@ const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
 const texLoader = new THREE.TextureLoader();
 const bar = $('bar').firstElementChild;
 Promise.all([
-  fetch('scene-claude.json?v=1798131553').then((r) => r.json()),
-  new Promise((res, rej) => texLoader.load('lm-claude.jpg?v=1798131553', res, undefined, rej)),
-  new Promise((res, rej) => loader.load('b5-claude.glb?v=1798131553', res, (e) => {
+  fetch('scene-claude.json?v=1798131653').then((r) => r.json()),
+  new Promise((res, rej) => texLoader.load('lm-claude.jpg?v=1798131653', res, undefined, rej)),
+  new Promise((res, rej) => loader.load('b5-claude.glb?v=1798131653', res, (e) => {
     if (e.total) bar.style.width = (100 * e.loaded / e.total).toFixed(0) + '%';
   }, rej)),
 ]).then(([info, lm, gltf]) => {
