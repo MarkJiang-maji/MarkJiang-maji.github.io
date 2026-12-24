@@ -174,9 +174,9 @@ const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
 const texLoader = new THREE.TextureLoader();
 const bar = $('bar').firstElementChild;
 Promise.all([
-  fetch('scene-claude.json?v=1798129167').then((r) => r.json()),
-  new Promise((res, rej) => texLoader.load('lm-claude.jpg?v=1798129167', res, undefined, rej)),
-  new Promise((res, rej) => loader.load('b5-claude.glb?v=1798129167', res, (e) => {
+  fetch('scene-claude.json?v=1798129788').then((r) => r.json()),
+  new Promise((res, rej) => texLoader.load('lm-claude.jpg?v=1798129788', res, undefined, rej)),
+  new Promise((res, rej) => loader.load('b5-claude.glb?v=1798129788', res, (e) => {
     if (e.total) bar.style.width = (100 * e.loaded / e.total).toFixed(0) + '%';
   }, rej)),
 ]).then(([info, lm, gltf]) => {
@@ -206,7 +206,7 @@ Promise.all([
   t.onclick = () => setTop(!state.top); rooms.appendChild(t);
   goTo(Q.get('room') || 'A_entry');
   $('load').remove();
-  window.__b5 = { THREE, scene, camera, state, doors, goTo, renderer, pickDoor, keys };
+  window.__b5 = { THREE, scene, camera, state, doors, goTo, renderer, pickDoor, keys, joy, setTop };
   window.__b5ready = true;
 }).catch((e) => { $('msg').textContent = '模型載入失敗：' + e.message; console.error(e); });
 
@@ -308,7 +308,7 @@ addEventListener('resize', resize); resize();
 
 const clock = new THREE.Clock();
 const fwd = new THREE.Vector3(), right = new THREE.Vector3(), want = new THREE.Vector3();
-renderer.setAnimationLoop(() => {
+function tick() {
   const dt = Math.min(clock.getDelta(), 0.05);
   for (const d of doors) {
     if (Math.abs(d.cur - d.target) > 1e-4) {
@@ -342,4 +342,7 @@ renderer.setAnimationLoop(() => {
     camera.rotation.set(state.pitch, state.yaw, 0);
   }
   renderer.render(scene, camera);
-});
+}
+renderer.setAnimationLoop(tick);
+// a hidden or covered browser window pauses animation frames; ?debug keeps drawing for remote checks
+if (Q.has('debug')) setInterval(tick, 250);
