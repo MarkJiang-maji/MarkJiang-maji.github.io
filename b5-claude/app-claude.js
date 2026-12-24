@@ -28,7 +28,7 @@ const scene = new THREE.Scene();
 const ENV = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
 
 // dusk sky seen through the windows (rendered from the .blend world, stored x60)
-new THREE.TextureLoader().load('sky-claude.jpg?v=1798134636', (t) => {
+new THREE.TextureLoader().load('sky-claude.jpg?v=1798134742', (t) => {
   t.mapping = THREE.EquirectangularReflectionMapping; t.colorSpace = THREE.SRGBColorSpace;
   scene.background = t; scene.backgroundIntensity = +(Q.get('sky') || 2.4);
 });
@@ -109,8 +109,8 @@ const FloorShader = {
       float F = 0.10 + 0.62*pow(1.0-c, 4.0);
       // the reflection is added on top of an already exposed floor, so expose it here and keep it soft,
       // otherwise the reflected sky and lamps clip to white
-      vec3 d = (1.0 - exp(-r * expo * 0.6)) * F * strength * 0.55;
-      gl_FragColor = vec4(d * color, 1.0);
+      vec3 rd = (1.0 - exp(-r * expo * 0.6)) * F * strength * 0.55;
+      gl_FragColor = vec4(rd * color, 1.0);
       #include <colorspace_fragment>
     }`,
 };
@@ -228,9 +228,9 @@ const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
 const texLoader = new THREE.TextureLoader();
 const bar = $('bar').firstElementChild;
 Promise.all([
-  fetch('scene-claude.json?v=1798134636').then((r) => r.json()),
-  new Promise((res, rej) => texLoader.load('lm-claude.jpg?v=1798134636', res, undefined, rej)),
-  new Promise((res, rej) => loader.load('b5-claude.glb?v=1798134636', res, (e) => {
+  fetch('scene-claude.json?v=1798134742').then((r) => r.json()),
+  new Promise((res, rej) => texLoader.load('lm-claude.jpg?v=1798134742', res, undefined, rej)),
+  new Promise((res, rej) => loader.load('b5-claude.glb?v=1798134742', res, (e) => {
     if (e.total) bar.style.width = (100 * e.loaded / e.total).toFixed(0) + '%';
   }, rej)),
 ]).then(([info, lm, gltf]) => {
