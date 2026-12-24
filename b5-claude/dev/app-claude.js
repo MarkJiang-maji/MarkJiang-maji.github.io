@@ -26,7 +26,7 @@ const scene = new THREE.Scene();
 const ENV = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
 
 // dusk sky seen through the windows (rendered from the .blend world, stored x60)
-new THREE.TextureLoader().load('sky-claude.jpg?v=1798131818', (t) => {
+new THREE.TextureLoader().load('sky-claude.jpg?v=1798131924', (t) => {
   t.mapping = THREE.EquirectangularReflectionMapping; t.colorSpace = THREE.SRGBColorSpace;
   scene.background = t; scene.backgroundIntensity = +(Q.get('sky') || 1.0);
 });
@@ -53,7 +53,7 @@ const BRICK = `{ float u=(vWP.x+vWP.z)/0.227, v=vWP.y/0.06, r=floor(v); u+=mod(r
 const TERRAZZO = `{ vec2 q=floor(vWP.xz*140.0); float s=h21(q);
   vec3 c=s<0.25?vec3(0.1):(s<0.55?vec3(0.3):(s<0.85?vec3(0.46,0.46,0.45):vec3(0.74,0.74,0.72))); diffuseColor.rgb=c; }`;
 
-let LM = null, LMI = Math.PI;
+let LM = null, LMI = Math.PI, lmCPU = null, lmScale = 1;
 const matCache = new Map();
 function finish(mesh) {
   const m = mesh.material; if (!m) return;
@@ -176,15 +176,17 @@ const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
 const texLoader = new THREE.TextureLoader();
 const bar = $('bar').firstElementChild;
 Promise.all([
-  fetch('scene-claude.json?v=1798131818').then((r) => r.json()),
-  new Promise((res, rej) => texLoader.load('lm-claude.jpg?v=1798131818', res, undefined, rej)),
-  new Promise((res, rej) => loader.load('b5-claude.glb?v=1798131818', res, (e) => {
+  fetch('scene-claude.json?v=1798131924').then((r) => r.json()),
+  new Promise((res, rej) => texLoader.load('lm-claude.jpg?v=1798131924', res, undefined, rej)),
+  new Promise((res, rej) => loader.load('b5-claude.glb?v=1798131924', res, (e) => {
     if (e.total) bar.style.width = (100 * e.loaded / e.total).toFixed(0) + '%';
   }, rej)),
 ]).then(([info, lm, gltf]) => {
   views = info.cams;
   lm.flipY = false; lm.colorSpace = THREE.SRGBColorSpace; lm.channel = 1;
   lm.anisotropy = 4; LM = lm; LMI = Math.PI / (info.lmScale || 1);
+  { const c = document.createElement('canvas'); c.width = c.height = 512; const g = c.getContext('2d');
+    g.drawImage(lm.image, 0, 0, 512, 512); lmCPU = g.getImageData(0, 0, 512, 512).data; lmScale = info.lmScale || 1; }
   const model = gltf.scene; scene.add(model);
   model.updateMatrixWorld(true);
   for (const d of info.doors || []) makeDoor(model, d);
@@ -197,6 +199,7 @@ Promise.all([
     const n = (o.material && o.material.name) || '';
     if (b.min.y > 2.0 || /^Ceiling ·|beam|drop|Flush LED|conduit|pipe|soffit|Smoke|vent|heater|grille|Panasonic/i.test(n)) highParts.push(o);
     if (b.min.y < 1.6 && b.max.y > 0.12) { o.geometry.computeBoundsTree(); colliders.push(o); }
+    else if (o.material.lightMap) { o.geometry.computeBoundsTree(); meterExtra.push(o); }
   });
   buildFloorMirror(model);
   const rooms = $('rooms');
@@ -299,6 +302,28 @@ function moveWithCollision(step) {
   }
 }
 
+
+// ---------- auto exposure, like the phone camera in the video: meter what is in view ----------
+const meterRay = new THREE.Raycaster(); meterRay.firstHitOnly = true;
+const srgb2lin = (v) => { v /= 255; return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
+let evCur = null; const EV_KEY = +(Q.get('key') || 0.42);
+function meter() {
+  if (!lmCPU) return null;
+  let sum = 0, n = 0;
+  for (let i = 0; i < 5; i++) for (let j = 0; j < 4; j++) {
+    meterRay.setFromCamera({ x: -0.8 + i * 0.4, y: -0.6 + j * 0.4 }, camera); meterRay.far = 30;
+    const h = meterRay.intersectObjects(colliders.concat(meterExtra), false)[0];
+    if (!h || !h.uv1) continue;
+    const u = Math.min(511, Math.max(0, Math.floor(h.uv1.x * 512))), v = Math.min(511, Math.max(0, Math.floor(h.uv1.y * 512)));
+    const k = (v * 512 + u) * 4;
+    const E = (0.2126 * srgb2lin(lmCPU[k]) + 0.7152 * srgb2lin(lmCPU[k + 1]) + 0.0722 * srgb2lin(lmCPU[k + 2])) / lmScale;
+    const c = h.object.material.color; const alb = c ? 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b : 0.6;
+    sum += Math.log(Math.max(E * alb, 1e-4)); n++;
+  }
+  return n ? Math.exp(sum / n) : null;
+}
+const meterExtra = [];
+
 // ---------- loop ----------
 const SHOT = Q.get('shot');   // ?shot=B_living: portrait 9:16 frame with the filmed lens, for side-by-side checks
 function resize() {
@@ -356,6 +381,10 @@ function tick() {
     moveWithCollision(state.vel.clone().multiplyScalar(dt));
     camera.position.set(state.pos.x, EYE, state.pos.z);
     camera.rotation.set(state.pitch, state.yaw, 0);
+  }
+  if (!Q.has('ev') && (hintTick % 6 === 0)) {
+    const L = meter();
+    if (L) { const target = THREE.MathUtils.clamp(EV_KEY / L, 2.2, 14); evCur = evCur == null ? target : evCur + (target - evCur) * 0.25; renderer.toneMappingExposure = evCur; window.__ev = [L, target]; }
   }
   if (!state.top && (++hintTick % 10 === 0)) {
     ray.setFromCamera({ x: 0, y: 0 }, camera); ray.far = 2.6; ray.firstHitOnly = true;
