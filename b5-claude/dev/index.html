@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow">
+<title>B5 3D 互動模型</title>
+<style>
+  html,body{margin:0;height:100%;overflow:hidden;background:#1c1b1f;font-family:-apple-system,"PingFang TC","Noto Sans TC",sans-serif;color:#fff;-webkit-user-select:none;user-select:none;touch-action:none}
+  #view{position:fixed;inset:0}
+  #view canvas{display:block;width:100%;height:100%;touch-action:none}
+  #top{position:fixed;left:0;right:0;top:0;padding:calc(env(safe-area-inset-top) + 8px) 10px 8px;display:flex;flex-wrap:wrap;gap:6px;align-items:center;background:linear-gradient(#000a,#0000);z-index:3}
+  #top h1{font-size:15px;margin:0 6px 0 0;font-weight:600}
+  .btn{border:0;border-radius:16px;padding:7px 11px;font-size:14px;background:#ffffffe0;color:#222;cursor:pointer}
+  .btn.on{background:#f0b46a}
+  #rooms{display:flex;gap:6px;overflow-x:auto;max-width:100%;-webkit-overflow-scrolling:touch;scrollbar-width:none}
+  #rooms::-webkit-scrollbar{display:none}
+  a.btn{text-decoration:none}
+  #joy{position:fixed;left:calc(env(safe-area-inset-left) + 22px);bottom:calc(env(safe-area-inset-bottom) + 26px);width:120px;height:120px;border-radius:50%;background:#ffffff2a;border:2px solid #ffffff66;z-index:3;touch-action:none}
+  #knob{position:absolute;left:38px;top:38px;width:44px;height:44px;border-radius:50%;background:#ffffffcc}
+  #hint{position:fixed;right:12px;bottom:calc(env(safe-area-inset-bottom) + 18px);max-width:52%;font-size:12px;line-height:1.45;background:#0008;padding:8px 10px;border-radius:10px;z-index:3}
+  #load{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;background:#1c1b1f;z-index:5;font-size:15px}
+  #bar{width:60%;max-width:280px;height:6px;background:#ffffff33;border-radius:3px;overflow:hidden}
+  #bar i{display:block;height:100%;width:0;background:#f0b46a}
+</style>
+</head>
+<body>
+<div id="view"></div>
+<div id="top">
+  <h1>B5 3D 模型</h1>
+  <div id="rooms"></div>
+  <a class="btn" href="compare.html">照片對照</a>
+</div>
+<div id="joy"><div id="knob"></div></div>
+<div id="hint">左下搖桿走動，拖曳畫面看四周，點一下門就會開關。上方按鈕可直接跳到各房間或俯視全屋。</div>
+<div id="load"><div id="msg">載入 3D 模型中…</div><div id="bar"><i></i></div></div>
+<script>
+function b5err(t){var m=document.getElementById('msg');if(m)m.textContent=t;}
+addEventListener('error',function(e){b5err('載入出錯：'+(e.message||'腳本載入失敗'));},true);
+addEventListener('unhandledrejection',function(e){b5err('載入出錯：'+((e.reason&&e.reason.message)||e.reason));});
+(function(){try{var c=document.createElement('canvas');if(!(c.getContext('webgl2')||c.getContext('webgl')))b5err('這個瀏覽器沒有開啟 WebGL，無法顯示 3D。');}catch(x){}})();
+</script>
+<script type="importmap">
+{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+"three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/",
+"three-mesh-bvh":"https://cdn.jsdelivr.net/npm/three-mesh-bvh@0.8.3/build/index.module.js"}}
+</script>
+<script type="module" src="app-claude.js"></script>
+</body>
+</html>
