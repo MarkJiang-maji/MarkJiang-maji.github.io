@@ -22,16 +22,12 @@ renderer.toneMappingExposure = +(Q.get('ev') || 3.2);
 view.appendChild(renderer.domElement);
 const scene = new THREE.Scene();
 
-// dusk sky seen through the windows (as filmed)
-{
-  const c = document.createElement('canvas'); c.width = 4; c.height = 512;
-  const g = c.getContext('2d'), gr = g.createLinearGradient(0, 0, 0, 512);
-  gr.addColorStop(0.0, '#141a33'); gr.addColorStop(0.30, '#2e2c4f'); gr.addColorStop(0.44, '#6b5070');
-  gr.addColorStop(0.49, '#b07a78'); gr.addColorStop(0.505, '#1b1a1f'); gr.addColorStop(0.6, '#0e0e10'); gr.addColorStop(1, '#070708');
-  g.fillStyle = gr; g.fillRect(0, 0, 4, 512);
-  const t = new THREE.CanvasTexture(c); t.mapping = THREE.EquirectangularReflectionMapping; t.colorSpace = THREE.SRGBColorSpace;
-  scene.background = t; scene.backgroundIntensity = 0.25;
-}
+// dusk sky seen through the windows (rendered from the .blend world, stored x60)
+new THREE.TextureLoader().load('sky-claude.jpg?v=1798131335', (t) => {
+  t.mapping = THREE.EquirectangularReflectionMapping; t.colorSpace = THREE.SRGBColorSpace;
+  scene.background = t; scene.backgroundIntensity = +(Q.get('sky') || 0.16);
+});
+scene.background = new THREE.Color(0x15151c);
 
 const camera = new THREE.PerspectiveCamera(65, 1, 0.03, 80);
 camera.rotation.order = 'YXZ';
@@ -71,6 +67,7 @@ function finish(mesh) {
     if (/strip brick/.test(n)) patterned(m, BRICK);
     else if (n === 'Main Bath' || /Walkthrough finish 27|tiles · Main Bath/.test(n)) patterned(m, TERRAZZO);
     else if (/woodgrain/.test(n)) { m.color.set(0xb4b1aa); m.roughness = 0.5; }
+    else if (GLOSSY.test(n)) { m.color.set(0xe4e1dc); }
     if (m.emissive && m.emissiveIntensity > 0 && m.emissive.getHex() !== 0) m.emissiveIntensity *= 0.6;
     m.lightMap = LM; m.lightMapIntensity = LMI;
     m.envMapIntensity = 0;
@@ -99,7 +96,7 @@ const FloorShader = {
       vec3 r = texture2D(tDiffuse, uvw.xy).rgb*0.4 + texture2D(tDiffuse, uvw.xy+d).rgb*0.15 + texture2D(tDiffuse, uvw.xy-d).rgb*0.15
              + texture2D(tDiffuse, uvw.xy+vec2(d.x,-d.y)).rgb*0.15 + texture2D(tDiffuse, uvw.xy+vec2(-d.x,d.y)).rgb*0.15;
       vec3 v = normalize(cameraPosition - vW); float c = clamp(v.y, 0.0, 1.0);
-      float F = 0.05 + 0.55*pow(1.0-c, 5.0);
+      float F = 0.10 + 0.62*pow(1.0-c, 4.0);
       gl_FragColor = vec4(r * F * strength * color, 1.0);
       #include <tonemapping_fragment>
       #include <colorspace_fragment>
@@ -173,9 +170,9 @@ const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
 const texLoader = new THREE.TextureLoader();
 const bar = $('bar').firstElementChild;
 Promise.all([
-  fetch('scene-claude.json?v=1798131184').then((r) => r.json()),
-  new Promise((res, rej) => texLoader.load('lm-claude.jpg?v=1798131184', res, undefined, rej)),
-  new Promise((res, rej) => loader.load('b5-claude.glb?v=1798131184', res, (e) => {
+  fetch('scene-claude.json?v=1798131335').then((r) => r.json()),
+  new Promise((res, rej) => texLoader.load('lm-claude.jpg?v=1798131335', res, undefined, rej)),
+  new Promise((res, rej) => loader.load('b5-claude.glb?v=1798131335', res, (e) => {
     if (e.total) bar.style.width = (100 * e.loaded / e.total).toFixed(0) + '%';
   }, rej)),
 ]).then(([info, lm, gltf]) => {
