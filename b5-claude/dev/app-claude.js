@@ -28,7 +28,7 @@ const scene = new THREE.Scene();
 const ENV = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
 
 // dusk sky seen through the windows (rendered from the .blend world, stored x60)
-new THREE.TextureLoader().load('sky-claude.jpg?v=1798134315', (t) => {
+new THREE.TextureLoader().load('sky-claude.jpg?v=1798134393', (t) => {
   t.mapping = THREE.EquirectangularReflectionMapping; t.colorSpace = THREE.SRGBColorSpace;
   scene.background = t; scene.backgroundIntensity = +(Q.get('sky') || 3.0);
 });
@@ -226,9 +226,9 @@ const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
 const texLoader = new THREE.TextureLoader();
 const bar = $('bar').firstElementChild;
 Promise.all([
-  fetch('scene-claude.json?v=1798134315').then((r) => r.json()),
-  new Promise((res, rej) => texLoader.load('lm-claude.jpg?v=1798134315', res, undefined, rej)),
-  new Promise((res, rej) => loader.load('b5-claude.glb?v=1798134315', res, (e) => {
+  fetch('scene-claude.json?v=1798134393').then((r) => r.json()),
+  new Promise((res, rej) => texLoader.load('lm-claude.jpg?v=1798134393', res, undefined, rej)),
+  new Promise((res, rej) => loader.load('b5-claude.glb?v=1798134393', res, (e) => {
     if (e.total) bar.style.width = (100 * e.loaded / e.total).toFixed(0) + '%';
   }, rej)),
 ]).then(([info, lm, gltf]) => {
@@ -251,8 +251,8 @@ Promise.all([
     if (b.min.y < 1.6 && b.max.y > 0.12) { o.geometry.computeBoundsTree(); colliders.push(o); }
     else if (o.material.lightMap) { o.geometry.computeBoundsTree(); meterExtra.push(o); }
   });
-  lightGrout(model);
   buildFloorMirror(model);
+  lightGrout(model);
   addGlare(info.lamps || []);
   const rooms = $('rooms');
   for (const [k, label] of ROOMS) {
