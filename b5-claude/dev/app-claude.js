@@ -64,6 +64,8 @@ function finish(mesh) {
     out = new THREE.MeshPhysicalMaterial({ name: n, color: /Shower/.test(n) ? 0xdfeeee : 0x2a3438, transparent: true,
       opacity: /Shower/.test(n) ? 0.12 : 0.18, roughness: 0.04, depthWrite: false, envMapIntensity: 0 });
     mesh.renderOrder = 2;
+  } else if (/exterior/i.test(n)) {
+    out = new THREE.MeshBasicMaterial({ name: n, color: 0x3a3a3c });
   } else if (/Flush LED diffuser/.test(n)) {
     out = new THREE.MeshBasicMaterial({ name: n, color: new THREE.Color(1.0, 0.95, 0.88).multiplyScalar(1.6) });
   } else {
@@ -172,9 +174,9 @@ const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
 const texLoader = new THREE.TextureLoader();
 const bar = $('bar').firstElementChild;
 Promise.all([
-  fetch('scene-claude.json?v=1798128379').then((r) => r.json()),
-  new Promise((res, rej) => texLoader.load('lm-claude.jpg?v=1798128379', res, undefined, rej)),
-  new Promise((res, rej) => loader.load('b5-claude.glb?v=1798128379', res, (e) => {
+  fetch('scene-claude.json?v=1798128889').then((r) => r.json()),
+  new Promise((res, rej) => texLoader.load('lm-claude.jpg?v=1798128889', res, undefined, rej)),
+  new Promise((res, rej) => loader.load('b5-claude.glb?v=1798128889', res, (e) => {
     if (e.total) bar.style.width = (100 * e.loaded / e.total).toFixed(0) + '%';
   }, rej)),
 ]).then(([info, lm, gltf]) => {
