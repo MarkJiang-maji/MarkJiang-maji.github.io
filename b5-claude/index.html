@@ -34,6 +34,12 @@
 <div id="joy"><div id="knob"></div></div>
 <div id="hint">左下搖桿或 WASD／方向鍵走動，在畫面上拖曳轉視角。上方按鈕可以直接跳到各房間或俯視全屋。</div>
 <div id="load"><div id="msg">載入 3D 模型中…</div><div id="bar"><i></i></div></div>
+<script>
+function b5err(t){var m=document.getElementById('msg');if(m)m.textContent=t;}
+addEventListener('error',function(e){b5err('載入出錯：'+(e.message||'腳本載入失敗'));},true);
+addEventListener('unhandledrejection',function(e){b5err('載入出錯：'+((e.reason&&e.reason.message)||e.reason));});
+(function(){try{var c=document.createElement('canvas');if(!(c.getContext('webgl2')||c.getContext('webgl')))b5err('這個瀏覽器沒有開啟 WebGL，無法顯示 3D。');}catch(x){}})();
+</script>
 <script type="importmap">
 {"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
 "three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}
