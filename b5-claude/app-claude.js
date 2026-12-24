@@ -1,38 +1,38 @@
-// B5 v11 walkthrough viewer (Claude). Model: b5-v11-claude.glb exported from B5-walkthrough-v11-claude.blend.
+// B5 walkthrough viewer (Claude). Model and baked lighting come from B5-walkthrough-v11-claude.blend.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import { Reflector } from 'three/addons/objects/Reflector.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { computeBoundsTree, acceleratedRaycast } from 'three-mesh-bvh';
+
+THREE.BufferGeometry.prototype.computeBoundsTree = computeBoundsTree;
+THREE.Mesh.prototype.raycast = acceleratedRaycast;
 
 const $ = (id) => document.getElementById(id);
 const view = $('view');
 const mobile = matchMedia('(pointer: coarse)').matches;
+const Q = new URLSearchParams(location.search);
 
 // ---------- renderer / scene ----------
-const renderer = new THREE.WebGLRenderer({ antialias: !mobile, powerPreference: 'high-performance' });
-renderer.setPixelRatio(Math.min(devicePixelRatio, mobile ? 1.5 : 2));
+const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+const PR = Math.min(devicePixelRatio, mobile ? 1.75 : 2);
+renderer.setPixelRatio(PR);
 renderer.toneMapping = THREE.AgXToneMapping;
-renderer.toneMappingExposure = 1.15;
+renderer.toneMappingExposure = +(Q.get('ev') || 3.2);
 view.appendChild(renderer.domElement);
-
 const scene = new THREE.Scene();
-const pmrem = new THREE.PMREMGenerator(renderer);
-scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-scene.environmentIntensity = 0.75;
-scene.add(new THREE.HemisphereLight(0xfff2e2, 0x8f8a80, 1.1));
+// reflections for metal and glossy parts only (lighting itself comes from the baked lightmap)
+const ENV = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
 
-// dusk sky seen through the windows (as filmed at 00:13-03:00)
-{
-  const c = document.createElement('canvas'); c.width = 4; c.height = 512;
-  const g = c.getContext('2d'), gr = g.createLinearGradient(0, 0, 0, 512);
-  gr.addColorStop(0.0, '#141a33'); gr.addColorStop(0.30, '#2e2c4f'); gr.addColorStop(0.44, '#6b5070');
-  gr.addColorStop(0.49, '#b07a78'); gr.addColorStop(0.505, '#1b1a1f'); gr.addColorStop(0.6, '#0e0e10'); gr.addColorStop(1, '#070708');
-  g.fillStyle = gr; g.fillRect(0, 0, 4, 512);
-  const t = new THREE.CanvasTexture(c); t.mapping = THREE.EquirectangularReflectionMapping; t.colorSpace = THREE.SRGBColorSpace;
-  scene.background = t;
-}
+// dusk sky seen through the windows (rendered from the .blend world, stored x60)
+new THREE.TextureLoader().load('sky-claude.jpg?v=1798133298', (t) => {
+  t.mapping = THREE.EquirectangularReflectionMapping; t.colorSpace = THREE.SRGBColorSpace;
+  scene.background = t; scene.backgroundIntensity = +(Q.get('sky') || 1.5);
+});
+scene.background = new THREE.Color(0x15151c);
 
-const camera = new THREE.PerspectiveCamera(68, 1, 0.05, 80);
+const camera = new THREE.PerspectiveCamera(65, 1, 0.03, 80);
 camera.rotation.order = 'YXZ';
 
 // ---------- procedural finishes (the .blend uses node textures glTF cannot carry) ----------
@@ -45,7 +45,6 @@ function patterned(mat, body) {
       '#include <color_fragment>\n' + body);
   };
   mat.customProgramCacheKey = () => body;
-  mat.needsUpdate = true;
 }
 const BRICK = `{ float u=(vWP.x+vWP.z)/0.227, v=vWP.y/0.06, r=floor(v); u+=mod(r,2.0)*0.5;
   vec2 cell=vec2(floor(u),r); float fu=fract(u), fv=fract(v);
@@ -54,56 +53,145 @@ const BRICK = `{ float u=(vWP.x+vWP.z)/0.227, v=vWP.y/0.06, r=floor(v); u+=mod(r
 const TERRAZZO = `{ vec2 q=floor(vWP.xz*140.0); float s=h21(q);
   vec3 c=s<0.25?vec3(0.1):(s<0.55?vec3(0.3):(s<0.85?vec3(0.46,0.46,0.45):vec3(0.74,0.74,0.72))); diffuseColor.rgb=c; }`;
 
+let LM = null, LMI = Math.PI, lmCPU = null, lmScale = 1;
+const matCache = new Map();
 function finish(mesh) {
   const m = mesh.material; if (!m) return;
   const n = m.name || '';
-  if (/Window glass|north glass|glazing/i.test(n)) {
-    mesh.material = new THREE.MeshPhysicalMaterial({ name: n, color: 0x2a3438, transparent: true, opacity: 0.16, roughness: 0.04, depthWrite: false });
-    mesh.renderOrder = 2;
-  } else if (/Shower glass|shower (panel|door)/i.test(n)) {
-    mesh.material = new THREE.MeshPhysicalMaterial({ name: n, color: 0xdfeeee, transparent: true, opacity: 0.12, roughness: 0.03, depthWrite: false });
+  if (matCache.has(m)) { mesh.material = matCache.get(m); return; }
+  let out = m;
+  if (/Window glass|north glass|glazing|Shower glass/i.test(n)) {
+    out = new THREE.MeshPhysicalMaterial({ name: n, color: /Shower/.test(n) ? 0xdfeeee : 0x2a3438, transparent: true,
+      opacity: /Shower/.test(n) ? 0.12 : 0.18, roughness: 0.04, depthWrite: false, envMapIntensity: 0 });
     mesh.renderOrder = 2;
   } else if (/Flush LED diffuser/.test(n)) {
-    m.emissive = new THREE.Color(0xfff1df); m.emissiveIntensity = 2.5; m.color.set(0xffffff);
-  } else if (/strip brick/.test(n)) {
-    patterned(m, BRICK);
-  } else if (n === 'Main Bath' || /Walkthrough finish 27|tiles · Main Bath/.test(n)) {
-    patterned(m, TERRAZZO);
-  } else if (/woodgrain/.test(n)) {
-    m.color.set(0xb4b1aa); m.roughness = 0.5;
+    out = new THREE.MeshBasicMaterial({ name: n, color: new THREE.Color(1.0, 0.95, 0.88).multiplyScalar(1.6) });
+  } else {
+    if (/strip brick/.test(n)) patterned(m, BRICK);
+    else if (n === 'Main Bath' || /Walkthrough finish 27|tiles · Main Bath/.test(n)) patterned(m, TERRAZZO);
+    else if (/woodgrain/.test(n)) { m.color.set(0xb4b1aa); m.roughness = 0.5; }
+    else if (GLOSSY.test(n)) { m.color.set(0xe4e1dc); }
+    else if (n === 'Service Balcony' || n === 'Secondary Ensuite' || n === 'Guest Bath') { m.color.set(0x8f8a82); m.userData.lmBoost = 1.8; }
+    else if (/^(Entry \/ Living \/ Dining|Main Bedroom|Bedroom 1|Bedroom 2|Secondary Bedroom|Kitchen)$/.test(n)) { m.color.set(0xe4e1dc); m.userData.lmBoost = 2.4; }
+    if (m.emissive && m.emissiveIntensity > 0 && m.emissive.getHex() !== 0) m.emissiveIntensity *= 0.6;
+    m.lightMap = LM; m.lightMapIntensity = LMI * (m.userData.lmBoost || 1);
+    const k = m.metalness > 0.4 ? 0.55 : (m.roughness < 0.3 && !GLOSSY.test(n) ? 0.12 : 0);
+    m.envMap = k > 0 ? ENV : null; m.envMapIntensity = k;
+    if (m.metalness > 0.4) m.roughness = Math.max(m.roughness, 0.3);
   }
+  matCache.set(m, out); mesh.material = out;
 }
 
-// ---------- viewpoints taken from the cameras in the .blend (Blender Z-up -> three Y-up) ----------
+
+// ---------- glossy porcelain floor: real mirror reflection of windows and lamps, faded by a fresnel term ----------
+const GLOSSY = /^Grout and ceramic tiles · (Entry \/ Living \/ Dining|Main Bedroom|Bedroom 1|Bedroom 2|Secondary Bedroom|Kitchen)$/;
+const FloorShader = {
+  name: 'B5FloorReflection',
+  uniforms: { color: { value: null }, tDiffuse: { value: null }, textureMatrix: { value: null }, strength: { value: 1 } },
+  vertexShader: `uniform mat4 textureMatrix; varying vec4 vUv; varying vec3 vW;
+    #include <common>
+    #include <logdepthbuf_pars_vertex>
+    void main(){ vUv = textureMatrix * vec4(position,1.0); vec4 w = modelMatrix*vec4(position,1.0); vW=w.xyz;
+      gl_Position = projectionMatrix * viewMatrix * w;
+      #include <logdepthbuf_vertex>
+    }`,
+  fragmentShader: `uniform vec3 color; uniform sampler2D tDiffuse; uniform float strength; varying vec4 vUv; varying vec3 vW;
+    #include <logdepthbuf_pars_fragment>
+    void main(){
+      #include <logdepthbuf_fragment>
+      vec3 uvw = vUv.xyz / vUv.w; vec2 d = vec2(0.0015, 0.0025);
+      vec3 r = texture2D(tDiffuse, uvw.xy).rgb*0.4 + texture2D(tDiffuse, uvw.xy+d).rgb*0.15 + texture2D(tDiffuse, uvw.xy-d).rgb*0.15
+             + texture2D(tDiffuse, uvw.xy+vec2(d.x,-d.y)).rgb*0.15 + texture2D(tDiffuse, uvw.xy+vec2(-d.x,d.y)).rgb*0.15;
+      vec3 v = normalize(cameraPosition - vW); float c = clamp(v.y, 0.0, 1.0);
+      float F = 0.10 + 0.62*pow(1.0-c, 4.0);
+      gl_FragColor = vec4(r * F * strength * color, 1.0);
+      #include <tonemapping_fragment>
+      #include <colorspace_fragment>
+    }`,
+};
+let floorMirror = null;
+function buildFloorMirror(model) {
+  const pos = [];
+  const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
+  model.traverse((o) => {
+    if (!o.isMesh || !GLOSSY.test(o.material.name || '')) return;
+    const g = o.geometry, P = g.attributes.position, I = g.index;
+    const n = I ? I.count : P.count;
+    for (let i = 0; i < n; i += 3) {
+      const ia = I ? I.getX(i) : i, ib = I ? I.getX(i + 1) : i + 1, ic = I ? I.getX(i + 2) : i + 2;
+      a.fromBufferAttribute(P, ia).applyMatrix4(o.matrixWorld); b.fromBufferAttribute(P, ib).applyMatrix4(o.matrixWorld); c.fromBufferAttribute(P, ic).applyMatrix4(o.matrixWorld);
+      if (Math.max(a.y, b.y, c.y) > 0.03) continue;
+      pos.push(a.x, -a.z, 0, b.x, -b.z, 0, c.x, -c.z, 0);
+    }
+  });
+  if (!pos.length) return;
+  const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  const k = mobile ? 0.5 : 0.75;
+  floorMirror = new Reflector(geo, { shader: FloorShader, textureWidth: innerWidth * k * devicePixelRatio, textureHeight: innerHeight * k * devicePixelRatio, clipBias: 0.0005, multisample: 0, color: 0xffffff });
+  floorMirror.material.transparent = true; floorMirror.material.blending = THREE.AdditiveBlending; floorMirror.material.depthWrite = false;
+  floorMirror.material.uniforms.strength.value = +(Q.get('refl') || 1.6);
+  floorMirror.rotation.x = -Math.PI / 2; floorMirror.position.y = 0.003; floorMirror.renderOrder = 1;
+  scene.add(floorMirror);
+}
+
+// ---------- viewpoints ----------
 const ROOMS = [['A_entry', '玄關'], ['B_living', '客餐廳'], ['C2_kitchen', '廚房'], ['D_bath', '主浴'], ['E_bedroom', '主臥'], ['F_balcony', '陽台']];
-const EYE = 1.45;
-const state = { pos: new THREE.Vector3(), yaw: 0, pitch: 0, top: false };
+const EYE = 1.5, RADIUS = 0.22;
+const state = { pos: new THREE.Vector3(), vel: new THREE.Vector3(), yaw: 0, pitch: 0, top: false };
 let views = {};
 function goTo(key) {
   const v = views[key]; if (!v) return;
   const [p, r] = v;
-  state.pos.set(p[0], EYE, -p[1]);
-  state.yaw = r[2]; state.pitch = THREE.MathUtils.clamp(r[0] - Math.PI / 2, -0.9, 0.9);
+  state.pos.set(p[0], EYE, -p[1]); state.vel.set(0, 0, 0);
+  state.yaw = r[2]; state.pitch = THREE.MathUtils.clamp(r[0] - Math.PI / 2, -0.6, 0.6) * 0.6;
   setTop(false);
 }
 const highParts = [];
 function setTop(on) {
   state.top = on;
   highParts.forEach((o) => (o.visible = !on));
+  if (floorMirror) floorMirror.visible = !on;
   document.querySelectorAll('#rooms .btn').forEach((b) => b.classList.toggle('on', on ? b.dataset.k === 'top' : false));
   $('joy').style.display = on ? 'none' : '';
 }
 
+// ---------- doors ----------
+const doors = [];        // {pivot, closed, open, target, cur}
+const colliders = [];    // meshes used for walking collision
+function makeDoor(root, d) {
+  const node = root.getObjectByName(d.node); if (!node) return;
+  const pivot = new THREE.Group(); pivot.name = 'pivot ' + d.node;
+  pivot.position.set(d.hinge[0], 0, -d.hinge[1]);
+  root.add(pivot); pivot.updateMatrixWorld(true); pivot.attach(node);
+  const door = { pivot, closed: d.closed, open: d.open, cur: 0, target: 0 };
+  node.traverse((o) => { o.userData.door = door; });
+  doors.push(door);
+}
+function toggleDoor(door) {
+  const isOpen = Math.abs(door.target - door.open) < Math.abs(door.target - door.closed);
+  door.target = isOpen ? door.closed : door.open;
+}
+
 // ---------- load ----------
 const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
+const texLoader = new THREE.TextureLoader();
+const bar = $('bar').firstElementChild;
 Promise.all([
-  fetch('scene-claude.json').then((r) => r.json()),
-  new Promise((res, rej) => loader.load('b5-v11-claude.glb', res, (e) => {
-    if (e.total) $('bar').firstElementChild.style.width = (100 * e.loaded / e.total).toFixed(0) + '%';
+  fetch('scene-claude.json?v=1798133298').then((r) => r.json()),
+  new Promise((res, rej) => texLoader.load('lm-claude.jpg?v=1798133298', res, undefined, rej)),
+  new Promise((res, rej) => loader.load('b5-claude.glb?v=1798133298', res, (e) => {
+    if (e.total) bar.style.width = (100 * e.loaded / e.total).toFixed(0) + '%';
   }, rej)),
-]).then(([info, gltf]) => {
+]).then(([info, lm, gltf]) => {
   views = info.cams;
+  lm.flipY = false; lm.colorSpace = THREE.SRGBColorSpace; lm.channel = 1;
+  lm.anisotropy = 4; LM = lm; LMI = Math.PI / (info.lmScale || 1);
+  { const c = document.createElement('canvas'); c.width = c.height = 512; const g = c.getContext('2d');
+    g.drawImage(lm.image, 0, 0, 512, 512); lmCPU = g.getImageData(0, 0, 512, 512).data; lmScale = info.lmScale || 1; }
   const model = gltf.scene; scene.add(model);
+  model.updateMatrixWorld(true);
+  for (const d of info.doors || []) makeDoor(model, d);
+  model.updateMatrixWorld(true);
   model.traverse((o) => {
     if (!o.isMesh) return;
     finish(o);
@@ -111,7 +199,10 @@ Promise.all([
     const b = o.geometry.boundingBox.clone().applyMatrix4(o.matrixWorld);
     const n = (o.material && o.material.name) || '';
     if (b.min.y > 2.0 || /^Ceiling ·|beam|drop|Flush LED|conduit|pipe|soffit|Smoke|vent|heater|grille|Panasonic/i.test(n)) highParts.push(o);
+    if (b.min.y < 1.6 && b.max.y > 0.12) { o.geometry.computeBoundsTree(); colliders.push(o); }
+    else if (o.material.lightMap) { o.geometry.computeBoundsTree(); meterExtra.push(o); }
   });
+  buildFloorMirror(model);
   const rooms = $('rooms');
   for (const [k, label] of ROOMS) {
     const b = document.createElement('button'); b.className = 'btn'; b.textContent = label; b.dataset.k = k;
@@ -119,28 +210,59 @@ Promise.all([
   }
   const t = document.createElement('button'); t.className = 'btn'; t.textContent = '俯視'; t.dataset.k = 'top';
   t.onclick = () => setTop(!state.top); rooms.appendChild(t);
-  goTo('A_entry');
+  goTo(SHOT || Q.get('room') || 'A_entry');
+  if (SHOT) { const v = views[SHOT]; state.pitch = v[1][0] - Math.PI / 2; resize(); document.querySelectorAll('#top,#joy,#hint').forEach((e) => (e.style.display = 'none')); }
   $('load').remove();
+  window.__b5 = { THREE, scene, camera, state, doors, goTo, renderer, pickDoor, keys, joy, setTop };
   window.__b5ready = true;
 }).catch((e) => { $('msg').textContent = '模型載入失敗：' + e.message; console.error(e); });
 
-// ---------- input: keys, drag-to-look, on-screen joystick ----------
+// ---------- input: keys, drag-to-look, tap a door, on-screen joystick ----------
 const keys = new Set();
-addEventListener('keydown', (e) => keys.add(e.code));
+addEventListener('keydown', (e) => { keys.add(e.code); if (e.code === 'KeyE') useAhead(); });
 addEventListener('keyup', (e) => keys.delete(e.code));
 addEventListener('blur', () => keys.clear());
 
+const ray = new THREE.Raycaster();
+function pickDoor(ndcX, ndcY) {
+  ray.setFromCamera({ x: ndcX, y: ndcY }, camera); ray.far = 3.5; ray.firstHitOnly = true;
+  const hits = ray.intersectObjects(colliders, false);
+  const h = hits[0]; if (!h) return false;
+  let door = h.object.userData.door;
+  if (!door) {  // tapped the frame or the wall right beside a door: take the nearest door within reach
+    let best = 1.25;
+    for (const d of doors) {
+      const dist = Math.hypot(h.point.x - d.pivot.position.x, h.point.z - d.pivot.position.z);
+      if (dist < best) { best = dist; door = d; }
+    }
+  }
+  if (door) { toggleDoor(door); return true; }
+  return false;
+}
+function useAhead() { pickDoor(0, 0); }
+
 let look = null;
 const canvas = renderer.domElement;
-canvas.addEventListener('pointerdown', (e) => { look = { id: e.pointerId, x: e.clientX, y: e.clientY }; canvas.setPointerCapture(e.pointerId); });
+canvas.addEventListener('pointerdown', (e) => {
+  look = { id: e.pointerId, x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, t: performance.now() };
+  canvas.setPointerCapture(e.pointerId);
+});
 canvas.addEventListener('pointermove', (e) => {
   if (!look || look.id !== e.pointerId) return;
   const dx = e.clientX - look.x, dy = e.clientY - look.y; look.x = e.clientX; look.y = e.clientY;
   if (state.top) { topPan.x -= dx * topScale(); topPan.z -= dy * topScale(); return; }
-  const k = mobile ? 0.006 : 0.004;
-  state.yaw -= dx * k; state.pitch = THREE.MathUtils.clamp(state.pitch - dy * k, -1.3, 1.3);
+  const k = mobile ? 0.005 : 0.0035;
+  state.yaw += dx * k; state.pitch = THREE.MathUtils.clamp(state.pitch + dy * k, -1.2, 1.2);
 });
-const endLook = (e) => { if (look && look.id === e.pointerId) look = null; };
+const endLook = (e) => {
+  if (!look || look.id !== e.pointerId) return;
+  const moved = Math.hypot(e.clientX - look.sx, e.clientY - look.sy), dt = performance.now() - look.t;
+  look = null;
+  if (e.type === 'pointerup' && moved < 8 && dt < 400 && !state.top) {
+    const r = canvas.getBoundingClientRect();
+    pickDoor(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+  }
+};
 canvas.addEventListener('pointerup', endLook); canvas.addEventListener('pointercancel', endLook);
 
 const joy = { x: 0, y: 0, id: null };
@@ -160,18 +282,83 @@ pad.addEventListener('pointerup', joyEnd); pad.addEventListener('pointercancel',
 const topPan = new THREE.Vector3(1.7, 0, -6.2);
 const topScale = () => 0.02;
 
+// ---------- collision: rays at knee and chest height, slide along walls ----------
+const cRay = new THREE.Raycaster(); cRay.firstHitOnly = true;
+const tmpO = new THREE.Vector3(), tmpD = new THREE.Vector3();
+function blocked(from, dir, dist) {
+  for (const h of [0.35, 0.95, 1.45]) {
+    tmpO.set(from.x, h, from.z); tmpD.copy(dir);
+    cRay.set(tmpO, tmpD); cRay.far = dist + RADIUS;
+    if (cRay.intersectObjects(colliders, false).length) return true;
+  }
+  return false;
+}
+function moveWithCollision(step) {
+  const len = step.length(); if (len < 1e-6) return;
+  const dir = step.clone().divideScalar(len);
+  if (!blocked(state.pos, dir, len)) { state.pos.add(step); return; }
+  for (const axis of [new THREE.Vector3(step.x, 0, 0), new THREE.Vector3(0, 0, step.z)]) {
+    const l = axis.length(); if (l < 1e-6) continue;
+    if (!blocked(state.pos, axis.clone().divideScalar(l), l)) state.pos.add(axis);
+  }
+}
+
+
+// ---------- auto exposure, like the phone camera in the video: meter what is in view ----------
+const meterRay = new THREE.Raycaster(); meterRay.firstHitOnly = true;
+const srgb2lin = (v) => { v /= 255; return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
+let evCur = null; const EV_C = +(Q.get('evc') || 1.74), EV_A = +(Q.get('eva') || 0.29);  // fitted to the per-shot exposures that matched the video
+function meter() {
+  if (!lmCPU) return null;
+  let sum = 0, n = 0;
+  for (let i = 0; i < 5; i++) for (let j = 0; j < 4; j++) {
+    meterRay.setFromCamera({ x: -0.8 + i * 0.4, y: -0.6 + j * 0.4 }, camera); meterRay.far = 30;
+    const h = meterRay.intersectObjects(colliders.concat(meterExtra), false)[0];
+    if (!h || !h.uv1) continue;
+    const u = Math.min(511, Math.max(0, Math.floor(h.uv1.x * 512))), v = Math.min(511, Math.max(0, Math.floor(h.uv1.y * 512)));
+    const k = (v * 512 + u) * 4;
+    const E = (0.2126 * srgb2lin(lmCPU[k]) + 0.7152 * srgb2lin(lmCPU[k + 1]) + 0.0722 * srgb2lin(lmCPU[k + 2])) / lmScale;
+    const c = h.object.material.color; const alb = c ? 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b : 0.6;
+    sum += Math.log(Math.max(E * alb, 1e-4)); n++;
+  }
+  return n ? Math.exp(sum / n) : null;
+}
+const meterExtra = [];
+
 // ---------- loop ----------
+const SHOT = Q.get('shot');   // ?shot=B_living: portrait 9:16 frame with the filmed lens, for side-by-side checks
 function resize() {
-  const w = innerWidth, h = innerHeight;
-  renderer.setSize(w, h, false); camera.aspect = w / h;
-  camera.fov = w < h ? 72 : 60; camera.updateProjectionMatrix();
+  let w = innerWidth, h = innerHeight;
+  if (SHOT) { w = Math.round(h * 9 / 16); renderer.domElement.style.width = w + 'px'; renderer.domElement.style.margin = '0 auto'; }
+  const asp = w / h;
+  renderer.setPixelRatio(PR); renderer.setSize(w, h, false); camera.aspect = asp;
+  // some browsers hand back a smaller drawing buffer than asked for (memory caps on phones and remote
+  // browsers); rendering at the asked size would then show only one corner, so match what we got
+  const gl = renderer.getContext(), cv = renderer.domElement;
+  if (gl.drawingBufferWidth < cv.width - 1 || gl.drawingBufferHeight < cv.height - 1) {
+    renderer.setPixelRatio(PR * Math.min(gl.drawingBufferWidth / cv.width, gl.drawingBufferHeight / cv.height));
+    renderer.setSize(w, h, false);
+  }
+  // portrait phones: keep ~84 deg across like the filmed video; landscape: 62 deg tall
+  camera.fov = asp < 1 ? THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(42)) / asp)) : 62;
+  if (SHOT && views[SHOT]) camera.fov = THREE.MathUtils.radToDeg(2 * Math.atan(18 / views[SHOT][2]));
+  camera.updateProjectionMatrix();
 }
 addEventListener('resize', resize); resize();
 
 const clock = new THREE.Clock();
-const fwd = new THREE.Vector3(), right = new THREE.Vector3();
-renderer.setAnimationLoop(() => {
+let hintTick = 0;
+const doorTip = document.createElement('div'); doorTip.id = 'doortip'; doorTip.textContent = '點一下門就會開關'; document.body.appendChild(doorTip);
+const fwd = new THREE.Vector3(), right = new THREE.Vector3(), want = new THREE.Vector3();
+function tick() {
   const dt = Math.min(clock.getDelta(), 0.05);
+  for (const d of doors) {
+    if (Math.abs(d.cur - d.target) > 1e-4) {
+      d.cur += (d.target - d.cur) * Math.min(1, dt * 5);
+      if (Math.abs(d.cur - d.target) < 0.002) d.cur = d.target;
+      d.pivot.rotation.y = d.cur; d.pivot.updateMatrixWorld(true);
+    }
+  }
   if (state.top) {
     camera.position.set(topPan.x, 19, topPan.z);
     camera.rotation.set(-Math.PI / 2, 0, 0);
@@ -181,15 +368,33 @@ renderer.setAnimationLoop(() => {
     if (keys.has('KeyS') || keys.has('ArrowDown')) mz -= 1;
     if (keys.has('KeyA')) mx -= 1;
     if (keys.has('KeyD')) mx += 1;
-    if (keys.has('ArrowLeft')) state.yaw += 1.8 * dt;
-    if (keys.has('ArrowRight')) state.yaw -= 1.8 * dt;
-    mx += joy.x; mz -= joy.y;
-    const sp = (keys.has('ShiftLeft') || keys.has('ShiftRight') ? 3.0 : 1.5) * dt;
+    if (keys.has('ArrowLeft')) state.yaw += 1.6 * dt;
+    if (keys.has('ArrowRight')) state.yaw -= 1.6 * dt;
+    // joystick: up/down walks, left/right turns gently and strafes a little
+    mz -= joy.y; mx += joy.x * 0.35; state.yaw -= joy.x * 1.1 * dt;
+    const speed = keys.has('ShiftLeft') || keys.has('ShiftRight') ? 2.4 : 1.25;
     fwd.set(-Math.sin(state.yaw), 0, -Math.cos(state.yaw));
     right.set(Math.cos(state.yaw), 0, -Math.sin(state.yaw));
-    state.pos.addScaledVector(fwd, mz * sp).addScaledVector(right, mx * sp);
-    camera.position.copy(state.pos);
+    want.set(0, 0, 0).addScaledVector(fwd, mz).addScaledVector(right, mx);
+    if (want.length() > 1) want.normalize();
+    want.multiplyScalar(speed);
+    state.vel.lerp(want, Math.min(1, dt * 8));
+    moveWithCollision(state.vel.clone().multiplyScalar(dt));
+    camera.position.set(state.pos.x, EYE, state.pos.z);
     camera.rotation.set(state.pitch, state.yaw, 0);
   }
+  if (!Q.has('ev') && (hintTick % 6 === 0)) {
+    const L = meter();
+    if (L) { const target = THREE.MathUtils.clamp(EV_C * Math.pow(L, -EV_A), 2.5, 12); evCur = evCur == null ? target : evCur + (target - evCur) * 0.25; renderer.toneMappingExposure = evCur; window.__ev = [L, target]; }
+  }
+  if (!state.top && (++hintTick % 10 === 0)) {
+    ray.setFromCamera({ x: 0, y: 0 }, camera); ray.far = 2.6; ray.firstHitOnly = true;
+    const h = ray.intersectObjects(colliders, false)[0];
+    const near = h && (h.object.userData.door || doors.some((d) => Math.hypot(h.point.x - d.pivot.position.x, h.point.z - d.pivot.position.z) < 1.25));
+    doorTip.style.opacity = near ? '1' : '0';
+  }
   renderer.render(scene, camera);
-});
+}
+renderer.setAnimationLoop(tick);
+// a hidden or covered browser window pauses animation frames; ?debug keeps drawing for remote checks
+if (Q.has('debug')) setInterval(tick, 250);
