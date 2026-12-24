@@ -23,6 +23,7 @@
   #bar{width:60%;max-width:280px;height:6px;background:#ffffff33;border-radius:3px;overflow:hidden}
   #bar i{display:block;height:100%;width:0;background:#f0b46a}
   #doortip{position:fixed;left:50%;top:58%;transform:translateX(-50%);background:#000a;color:#fff;font-size:13px;padding:6px 12px;border-radius:14px;opacity:0;transition:opacity .25s;pointer-events:none;z-index:3}
+  .rlabel{position:fixed;transform:translate(-50%,-50%);color:#fff;font-size:14px;font-weight:600;text-shadow:0 1px 3px #000,0 0 6px #000;cursor:pointer;padding:6px 8px;background:#0006;border-radius:10px;display:none;z-index:2;white-space:nowrap}
 </style>
 </head>
 <body>
@@ -33,7 +34,7 @@
   <a class="btn" href="compare.html">照片對照</a>
 </div>
 <div id="joy"><div id="knob"></div></div>
-<div id="hint">左下搖桿走動，拖曳畫面看四周，點一下門就會開關。上方按鈕可直接跳到各房間或俯視全屋。</div>
+<div id="hint">左下搖桿走動，拖曳畫面看四周，點一下門就會開關。上方按鈕可跳到各房間；俯視時點房間名稱就能走進去。</div>
 <div id="load"><div id="msg">載入 3D 模型中…</div><div id="bar"><i></i></div></div>
 <script>
 function b5err(t){var m=document.getElementById('msg');if(m)m.textContent=t;}
@@ -46,6 +47,6 @@ addEventListener('unhandledrejection',function(e){b5err('載入出錯：'+((e.re
 "three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/",
 "three-mesh-bvh":"https://cdn.jsdelivr.net/npm/three-mesh-bvh@0.8.3/build/index.module.js"}}
 </script>
-<script type="module" src="app-claude.js?v=1798133298"></script>
+<script type="module" src="app-claude.js?v=1798134465"></script>
 </body>
 </html>

@@ -21,14 +21,16 @@ renderer.setPixelRatio(PR);
 renderer.toneMapping = THREE.AgXToneMapping;
 renderer.toneMappingExposure = +(Q.get('ev') || 3.2);
 view.appendChild(renderer.domElement);
+// phones can drop the 3D context when memory runs low; say so instead of showing a frozen frame
+renderer.domElement.addEventListener('webglcontextlost', (e) => { e.preventDefault(); const d = document.createElement('div'); d.id = 'load'; d.innerHTML = '<div>3D 畫面被瀏覽器暫停了，請重新整理頁面。</div>'; document.body.appendChild(d); });
 const scene = new THREE.Scene();
 // reflections for metal and glossy parts only (lighting itself comes from the baked lightmap)
 const ENV = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
 
 // dusk sky seen through the windows (rendered from the .blend world, stored x60)
-new THREE.TextureLoader().load('sky-claude.jpg?v=1798133298', (t) => {
+new THREE.TextureLoader().load('sky-claude.jpg?v=1798134465', (t) => {
   t.mapping = THREE.EquirectangularReflectionMapping; t.colorSpace = THREE.SRGBColorSpace;
-  scene.background = t; scene.backgroundIntensity = +(Q.get('sky') || 1.5);
+  scene.background = t; scene.backgroundIntensity = +(Q.get('sky') || 3.0);
 });
 scene.background = new THREE.Color(0x15151c);
 
@@ -50,8 +52,9 @@ const BRICK = `{ float u=(vWP.x+vWP.z)/0.227, v=vWP.y/0.06, r=floor(v); u+=mod(r
   vec2 cell=vec2(floor(u),r); float fu=fract(u), fv=fract(v);
   float s=h21(cell); vec3 c=mix(vec3(0.07,0.065,0.06),vec3(0.5,0.45,0.38),s);
   if(fu<0.02||fv<0.07) c=vec3(0.35,0.33,0.3); diffuseColor.rgb=c; }`;
-const TERRAZZO = `{ vec2 q=floor(vWP.xz*140.0); float s=h21(q);
-  vec3 c=s<0.25?vec3(0.1):(s<0.55?vec3(0.3):(s<0.85?vec3(0.46,0.46,0.45):vec3(0.74,0.74,0.72))); diffuseColor.rgb=c; }`;
+const TERRAZZO = `{ vec2 q=floor(vWP.xz*210.0); float s=h21(q); float t=h21(q+17.0);
+  vec3 c=s<0.2?vec3(0.2,0.2,0.21):(s<0.55?vec3(0.36,0.36,0.37):(s<0.88?vec3(0.5,0.5,0.49):vec3(0.66,0.65,0.63)));
+  diffuseColor.rgb=mix(c, vec3(0.42), 0.25*t); }`;
 
 let LM = null, LMI = Math.PI, lmCPU = null, lmScale = 1;
 const matCache = new Map();
@@ -70,7 +73,7 @@ function finish(mesh) {
     if (/strip brick/.test(n)) patterned(m, BRICK);
     else if (n === 'Main Bath' || /Walkthrough finish 27|tiles · Main Bath/.test(n)) patterned(m, TERRAZZO);
     else if (/woodgrain/.test(n)) { m.color.set(0xb4b1aa); m.roughness = 0.5; }
-    else if (GLOSSY.test(n)) { m.color.set(0xe4e1dc); }
+    else if (GLOSSY.test(n)) { m.color.set(0xe6e3de); m.userData.lmBoost = 1.2; }
     else if (n === 'Service Balcony' || n === 'Secondary Ensuite' || n === 'Guest Bath') { m.color.set(0x8f8a82); m.userData.lmBoost = 1.8; }
     else if (/^(Entry \/ Living \/ Dining|Main Bedroom|Bedroom 1|Bedroom 2|Secondary Bedroom|Kitchen)$/.test(n)) { m.color.set(0xe4e1dc); m.userData.lmBoost = 2.4; }
     if (m.emissive && m.emissiveIntensity > 0 && m.emissive.getHex() !== 0) m.emissiveIntensity *= 0.6;
@@ -114,13 +117,14 @@ function buildFloorMirror(model) {
   const pos = [];
   const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
   model.traverse((o) => {
-    if (!o.isMesh || !GLOSSY.test(o.material.name || '')) return;
+    if (!o.isMesh) return; const nm = o.material.name || '';
+    if (!o.isMesh || !/^(Entry \/ Living \/ Dining|Main Bedroom|Bedroom 1|Bedroom 2|Secondary Bedroom|Kitchen)$/.test(nm)) return;  // the full floor slab under the tiles
     const g = o.geometry, P = g.attributes.position, I = g.index;
     const n = I ? I.count : P.count;
     for (let i = 0; i < n; i += 3) {
       const ia = I ? I.getX(i) : i, ib = I ? I.getX(i + 1) : i + 1, ic = I ? I.getX(i + 2) : i + 2;
       a.fromBufferAttribute(P, ia).applyMatrix4(o.matrixWorld); b.fromBufferAttribute(P, ib).applyMatrix4(o.matrixWorld); c.fromBufferAttribute(P, ic).applyMatrix4(o.matrixWorld);
-      if (Math.max(a.y, b.y, c.y) > 0.03) continue;
+      if (Math.max(a.y, b.y, c.y) > 0.03 || Math.min(a.y, b.y, c.y) < -0.01) continue;
       pos.push(a.x, -a.z, 0, b.x, -b.z, 0, c.x, -c.z, 0);
     }
   });
@@ -132,6 +136,51 @@ function buildFloorMirror(model) {
   floorMirror.material.uniforms.strength.value = +(Q.get('refl') || 1.6);
   floorMirror.rotation.x = -Math.PI / 2; floorMirror.position.y = 0.003; floorMirror.renderOrder = 1;
   scene.add(floorMirror);
+}
+
+
+// ---------- soft glare around the ceiling lights, as a phone camera shows them ----------
+function addGlare(lamps) {
+  const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d');
+  const gr = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+  gr.addColorStop(0, 'rgba(255,248,236,1)'); gr.addColorStop(0.18, 'rgba(255,244,228,0.55)'); gr.addColorStop(0.5, 'rgba(255,240,220,0.12)'); gr.addColorStop(1, 'rgba(255,240,220,0)');
+  g.fillStyle = gr; g.fillRect(0, 0, 128, 128);
+  const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
+  for (const [x, y, z, e] of lamps) {
+    if (z < 2.4 || e < 20) continue;            // only the flush ceiling LEDs
+    const m = new THREE.SpriteMaterial({ map: tex, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: 0.55, toneMapped: false });
+    const sp = new THREE.Sprite(m); sp.position.set(x, z - 0.03, -y); sp.scale.setScalar(0.75); sp.renderOrder = 3;
+    scene.add(sp); highParts.push(sp);
+  }
+}
+
+
+// ---------- grout: the slab under the tiles is mostly in the tiles' shadow in the bake, so the thin
+// visible gaps came out black; light them with the average of their own room's tiles instead ----------
+const GROUT_ROOMS = ['Entry / Living / Dining', 'Main Bedroom', 'Bedroom 1', 'Bedroom 2', 'Secondary Bedroom', 'Kitchen', 'Service Balcony', 'Secondary Ensuite', 'Guest Bath'];
+function lightGrout(model) {
+  const tiles = {}, bases = {};
+  model.traverse((o) => {
+    if (!o.isMesh) return; const n = o.material.name || '';
+    for (const r of GROUT_ROOMS) { if (n === r) (bases[r] = bases[r] || []).push(o); if (n === 'Grout and ceramic tiles · ' + r) (tiles[r] = tiles[r] || []).push(o); }
+  });
+  for (const r of GROUT_ROOMS) {
+    if (!bases[r] || !tiles[r] || !lmCPU) continue;
+    let sum = 0, cnt = 0;
+    for (const t of tiles[r]) {
+      const uv = t.geometry.attributes.uv1; if (!uv) continue;
+      const step = Math.max(1, Math.floor(uv.count / 400));
+      for (let i = 0; i < uv.count; i += step) {
+        const u = Math.min(511, Math.max(0, Math.floor(uv.getX(i) * 512))), v = Math.min(511, Math.max(0, Math.floor(uv.getY(i) * 512)));
+        const k = (v * 512 + u) * 4; const E = (srgb2lin(lmCPU[k]) + srgb2lin(lmCPU[k + 1]) + srgb2lin(lmCPU[k + 2])) / 3 / lmScale;
+        if (E > 0) { sum += E; cnt++; }
+      }
+    }
+    if (!cnt) continue;
+    const E = sum / cnt, alb = /Balcony|Ensuite|Guest/.test(r) ? 0.32 : 0.62;
+    const mat = new THREE.MeshBasicMaterial({ name: r + ' grout', color: new THREE.Color(alb * E, alb * E * 0.98, alb * E * 0.95) });
+    for (const b of bases[r]) b.material = mat;
+  }
 }
 
 // ---------- viewpoints ----------
@@ -177,9 +226,9 @@ const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
 const texLoader = new THREE.TextureLoader();
 const bar = $('bar').firstElementChild;
 Promise.all([
-  fetch('scene-claude.json?v=1798133298').then((r) => r.json()),
-  new Promise((res, rej) => texLoader.load('lm-claude.jpg?v=1798133298', res, undefined, rej)),
-  new Promise((res, rej) => loader.load('b5-claude.glb?v=1798133298', res, (e) => {
+  fetch('scene-claude.json?v=1798134465').then((r) => r.json()),
+  new Promise((res, rej) => texLoader.load('lm-claude.jpg?v=1798134465', res, undefined, rej)),
+  new Promise((res, rej) => loader.load('b5-claude.glb?v=1798134465', res, (e) => {
     if (e.total) bar.style.width = (100 * e.loaded / e.total).toFixed(0) + '%';
   }, rej)),
 ]).then(([info, lm, gltf]) => {
@@ -203,6 +252,8 @@ Promise.all([
     else if (o.material.lightMap) { o.geometry.computeBoundsTree(); meterExtra.push(o); }
   });
   buildFloorMirror(model);
+  lightGrout(model);
+  addGlare(info.lamps || []);
   const rooms = $('rooms');
   for (const [k, label] of ROOMS) {
     const b = document.createElement('button'); b.className = 'btn'; b.textContent = label; b.dataset.k = k;
@@ -307,7 +358,7 @@ function moveWithCollision(step) {
 // ---------- auto exposure, like the phone camera in the video: meter what is in view ----------
 const meterRay = new THREE.Raycaster(); meterRay.firstHitOnly = true;
 const srgb2lin = (v) => { v /= 255; return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
-let evCur = null; const EV_C = +(Q.get('evc') || 1.74), EV_A = +(Q.get('eva') || 0.29);  // fitted to the per-shot exposures that matched the video
+let evCur = null; const EV_C = +(Q.get('evc') || 1.9), EV_A = +(Q.get('eva') || 0.29);  // fitted to the per-shot exposures that matched the video
 function meter() {
   if (!lmCPU) return null;
   let sum = 0, n = 0;
@@ -324,6 +375,26 @@ function meter() {
   return n ? Math.exp(sum / n) : null;
 }
 const meterExtra = [];
+
+
+// ---------- room names in the top view ----------
+const ROOM_LABELS = [['玄關', -3.4, 7.9], ['客餐廳', 1.9, 4.6], ['廚房', 3.9, 9.7], ['主臥', 8.2, 2.4], ['主浴', 8.4, 6.7],
+  ['臥室一', 5.0, 1.9], ['臥室二', 5.6, 7.5], ['次臥', 1.0, 10.5], ['客浴', 6.15, 5.45], ['次臥浴室', 3.9, 11.65], ['工作陽台', 7.2, 10.9]];
+const labelEls = ROOM_LABELS.map(([t, x, y]) => {
+  const e = document.createElement('div'); e.className = 'rlabel'; e.textContent = t; document.body.appendChild(e);
+  e.addEventListener('click', () => { state.pos.set(x, EYE, -y); state.vel.set(0, 0, 0); state.pitch = 0; setTop(false); });  // tap a name to stand in that room
+  return e;
+});
+const lv = new THREE.Vector3();
+function placeLabels() {
+  ROOM_LABELS.forEach(([, x, y], i) => {
+    const e = labelEls[i];
+    if (!state.top) { e.style.display = 'none'; return; }
+    lv.set(x, 0.1, -y).project(camera);
+    e.style.display = 'block';
+    e.style.left = ((lv.x * 0.5 + 0.5) * innerWidth) + 'px'; e.style.top = ((0.5 - lv.y * 0.5) * innerHeight) + 'px';
+  });
+}
 
 // ---------- loop ----------
 const SHOT = Q.get('shot');   // ?shot=B_living: portrait 9:16 frame with the filmed lens, for side-by-side checks
@@ -383,7 +454,9 @@ function tick() {
     camera.position.set(state.pos.x, EYE, state.pos.z);
     camera.rotation.set(state.pitch, state.yaw, 0);
   }
-  if (!Q.has('ev') && (hintTick % 6 === 0)) {
+  placeLabels();
+  if (state.top) renderer.toneMappingExposure = 11;
+  else if (!Q.has('ev') && (hintTick % 6 === 0)) {
     const L = meter();
     if (L) { const target = THREE.MathUtils.clamp(EV_C * Math.pow(L, -EV_A), 2.5, 12); evCur = evCur == null ? target : evCur + (target - evCur) * 0.25; renderer.toneMappingExposure = evCur; window.__ev = [L, target]; }
   }
