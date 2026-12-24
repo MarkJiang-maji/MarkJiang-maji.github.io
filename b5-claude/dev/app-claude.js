@@ -28,7 +28,7 @@ const scene = new THREE.Scene();
 const ENV = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
 
 // dusk sky seen through the windows (rendered from the .blend world, stored x60)
-new THREE.TextureLoader().load('sky-claude.jpg?v=1798134209', (t) => {
+new THREE.TextureLoader().load('sky-claude.jpg?v=1798134315', (t) => {
   t.mapping = THREE.EquirectangularReflectionMapping; t.colorSpace = THREE.SRGBColorSpace;
   scene.background = t; scene.backgroundIntensity = +(Q.get('sky') || 3.0);
 });
@@ -154,6 +154,35 @@ function addGlare(lamps) {
   }
 }
 
+
+// ---------- grout: the slab under the tiles is mostly in the tiles' shadow in the bake, so the thin
+// visible gaps came out black; light them with the average of their own room's tiles instead ----------
+const GROUT_ROOMS = ['Entry / Living / Dining', 'Main Bedroom', 'Bedroom 1', 'Bedroom 2', 'Secondary Bedroom', 'Kitchen', 'Service Balcony', 'Secondary Ensuite', 'Guest Bath'];
+function lightGrout(model) {
+  const tiles = {}, bases = {};
+  model.traverse((o) => {
+    if (!o.isMesh) return; const n = o.material.name || '';
+    for (const r of GROUT_ROOMS) { if (n === r) (bases[r] = bases[r] || []).push(o); if (n === 'Grout and ceramic tiles · ' + r) (tiles[r] = tiles[r] || []).push(o); }
+  });
+  for (const r of GROUT_ROOMS) {
+    if (!bases[r] || !tiles[r] || !lmCPU) continue;
+    let sum = 0, cnt = 0;
+    for (const t of tiles[r]) {
+      const uv = t.geometry.attributes.uv1; if (!uv) continue;
+      const step = Math.max(1, Math.floor(uv.count / 400));
+      for (let i = 0; i < uv.count; i += step) {
+        const u = Math.min(511, Math.max(0, Math.floor(uv.getX(i) * 512))), v = Math.min(511, Math.max(0, Math.floor(uv.getY(i) * 512)));
+        const k = (v * 512 + u) * 4; const E = (srgb2lin(lmCPU[k]) + srgb2lin(lmCPU[k + 1]) + srgb2lin(lmCPU[k + 2])) / 3 / lmScale;
+        if (E > 0) { sum += E; cnt++; }
+      }
+    }
+    if (!cnt) continue;
+    const E = sum / cnt, alb = /Balcony|Ensuite|Guest/.test(r) ? 0.32 : 0.62;
+    const mat = new THREE.MeshBasicMaterial({ name: r + ' grout', color: new THREE.Color(alb * E, alb * E * 0.98, alb * E * 0.95) });
+    for (const b of bases[r]) b.material = mat;
+  }
+}
+
 // ---------- viewpoints ----------
 const ROOMS = [['A_entry', '玄關'], ['B_living', '客餐廳'], ['C2_kitchen', '廚房'], ['D_bath', '主浴'], ['E_bedroom', '主臥'], ['F_balcony', '陽台']];
 const EYE = 1.5, RADIUS = 0.22;
@@ -197,9 +226,9 @@ const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
 const texLoader = new THREE.TextureLoader();
 const bar = $('bar').firstElementChild;
 Promise.all([
-  fetch('scene-claude.json?v=1798134209').then((r) => r.json()),
-  new Promise((res, rej) => texLoader.load('lm-claude.jpg?v=1798134209', res, undefined, rej)),
-  new Promise((res, rej) => loader.load('b5-claude.glb?v=1798134209', res, (e) => {
+  fetch('scene-claude.json?v=1798134315').then((r) => r.json()),
+  new Promise((res, rej) => texLoader.load('lm-claude.jpg?v=1798134315', res, undefined, rej)),
+  new Promise((res, rej) => loader.load('b5-claude.glb?v=1798134315', res, (e) => {
     if (e.total) bar.style.width = (100 * e.loaded / e.total).toFixed(0) + '%';
   }, rej)),
 ]).then(([info, lm, gltf]) => {
@@ -222,6 +251,7 @@ Promise.all([
     if (b.min.y < 1.6 && b.max.y > 0.12) { o.geometry.computeBoundsTree(); colliders.push(o); }
     else if (o.material.lightMap) { o.geometry.computeBoundsTree(); meterExtra.push(o); }
   });
+  lightGrout(model);
   buildFloorMirror(model);
   addGlare(info.lamps || []);
   const rooms = $('rooms');
