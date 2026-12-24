@@ -174,9 +174,9 @@ const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
 const texLoader = new THREE.TextureLoader();
 const bar = $('bar').firstElementChild;
 Promise.all([
-  fetch('scene-claude.json?v=1798128889').then((r) => r.json()),
-  new Promise((res, rej) => texLoader.load('lm-claude.jpg?v=1798128889', res, undefined, rej)),
-  new Promise((res, rej) => loader.load('b5-claude.glb?v=1798128889', res, (e) => {
+  fetch('scene-claude.json?v=1798129167').then((r) => r.json()),
+  new Promise((res, rej) => texLoader.load('lm-claude.jpg?v=1798129167', res, undefined, rej)),
+  new Promise((res, rej) => loader.load('b5-claude.glb?v=1798129167', res, (e) => {
     if (e.total) bar.style.width = (100 * e.loaded / e.total).toFixed(0) + '%';
   }, rej)),
 ]).then(([info, lm, gltf]) => {
