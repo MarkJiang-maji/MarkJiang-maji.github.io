@@ -26,7 +26,7 @@ const scene = new THREE.Scene();
 const ENV = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
 
 // dusk sky seen through the windows (rendered from the .blend world, stored x60)
-new THREE.TextureLoader().load('sky-claude.jpg?v=1798133929', (t) => {
+new THREE.TextureLoader().load('sky-claude.jpg?v=1798134020', (t) => {
   t.mapping = THREE.EquirectangularReflectionMapping; t.colorSpace = THREE.SRGBColorSpace;
   scene.background = t; scene.backgroundIntensity = +(Q.get('sky') || 1.5);
 });
@@ -136,6 +136,22 @@ function buildFloorMirror(model) {
   scene.add(floorMirror);
 }
 
+
+// ---------- soft glare around the ceiling lights, as a phone camera shows them ----------
+function addGlare(lamps) {
+  const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d');
+  const gr = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+  gr.addColorStop(0, 'rgba(255,248,236,1)'); gr.addColorStop(0.18, 'rgba(255,244,228,0.55)'); gr.addColorStop(0.5, 'rgba(255,240,220,0.12)'); gr.addColorStop(1, 'rgba(255,240,220,0)');
+  g.fillStyle = gr; g.fillRect(0, 0, 128, 128);
+  const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
+  for (const [x, y, z, e] of lamps) {
+    if (z < 2.4 || e < 20) continue;            // only the flush ceiling LEDs
+    const m = new THREE.SpriteMaterial({ map: tex, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: 0.55, toneMapped: false });
+    const sp = new THREE.Sprite(m); sp.position.set(x, z - 0.03, -y); sp.scale.setScalar(0.75); sp.renderOrder = 3;
+    scene.add(sp); highParts.push(sp);
+  }
+}
+
 // ---------- viewpoints ----------
 const ROOMS = [['A_entry', '玄關'], ['B_living', '客餐廳'], ['C2_kitchen', '廚房'], ['D_bath', '主浴'], ['E_bedroom', '主臥'], ['F_balcony', '陽台']];
 const EYE = 1.5, RADIUS = 0.22;
@@ -179,9 +195,9 @@ const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
 const texLoader = new THREE.TextureLoader();
 const bar = $('bar').firstElementChild;
 Promise.all([
-  fetch('scene-claude.json?v=1798133929').then((r) => r.json()),
-  new Promise((res, rej) => texLoader.load('lm-claude.jpg?v=1798133929', res, undefined, rej)),
-  new Promise((res, rej) => loader.load('b5-claude.glb?v=1798133929', res, (e) => {
+  fetch('scene-claude.json?v=1798134020').then((r) => r.json()),
+  new Promise((res, rej) => texLoader.load('lm-claude.jpg?v=1798134020', res, undefined, rej)),
+  new Promise((res, rej) => loader.load('b5-claude.glb?v=1798134020', res, (e) => {
     if (e.total) bar.style.width = (100 * e.loaded / e.total).toFixed(0) + '%';
   }, rej)),
 ]).then(([info, lm, gltf]) => {
@@ -205,6 +221,7 @@ Promise.all([
     else if (o.material.lightMap) { o.geometry.computeBoundsTree(); meterExtra.push(o); }
   });
   buildFloorMirror(model);
+  addGlare(info.lamps || []);
   const rooms = $('rooms');
   for (const [k, label] of ROOMS) {
     const b = document.createElement('button'); b.className = 'btn'; b.textContent = label; b.dataset.k = k;
