@@ -18,7 +18,13 @@ const Q = new URLSearchParams(location.search);
 const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
 const PR = Math.min(devicePixelRatio, mobile ? 1.75 : 2);
 renderer.setPixelRatio(PR);
-renderer.toneMapping = THREE.AgXToneMapping;
+renderer.toneMapping = Q.get('tm') === 'neutral' ? THREE.NeutralToneMapping : THREE.AgXToneMapping;
+// white balance before tone mapping: the baked lamps come out warmer than the phone video (measured wall 155/149/142 vs 173/171/167)
+{ const wb = (Q.get('wb') || '0.95,1.0,1.1').split(',').map(Number);
+  THREE.ShaderChunk.tonemapping_pars_fragment = THREE.ShaderChunk.tonemapping_pars_fragment;
+  const mul = '\n\tcolor *= vec3(' + wb.map((v) => v.toFixed(3)).join(',') + ');';
+  for (const f of ['AgXToneMapping', 'NeutralToneMapping'])
+    THREE.ShaderChunk.tonemapping_pars_fragment = THREE.ShaderChunk.tonemapping_pars_fragment.replace('vec3 ' + f + '( vec3 color ) {', 'vec3 ' + f + '( vec3 color ) {' + mul); }
 renderer.toneMappingExposure = +(Q.get('ev') || 3.2);
 view.appendChild(renderer.domElement);
 // phones can drop the 3D context when memory runs low; say so instead of showing a frozen frame
@@ -28,7 +34,7 @@ const scene = new THREE.Scene();
 const ENV = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
 
 // dusk sky seen through the windows (rendered from the .blend world, stored x60)
-new THREE.TextureLoader().load('sky-claude.jpg?v=1798174067', (t) => {
+new THREE.TextureLoader().load('sky-claude.jpg?v=1798175829', (t) => {
   t.mapping = THREE.EquirectangularReflectionMapping; t.colorSpace = THREE.SRGBColorSpace;
   scene.background = t; scene.backgroundIntensity = +(Q.get('sky') || 2.4);
 });
@@ -48,19 +54,28 @@ function patterned(mat, body) {
   };
   mat.customProgramCacheKey = () => body;
 }
-const BRICK = `{ float u=(vWP.x+vWP.z)/0.227, v=vWP.y/0.06, r=floor(v); u+=mod(r,2.0)*0.5;
+// a few strips of the balcony brick sit 7 cm inside the main bath's north wall (x 7.5-9.2, y 4.8-8.6 in plan);
+// drop those so the bath's own white wall tile shows, as in the video
+const BRICK = `{ if (vWP.x > 7.45 && vWP.x < 9.3 && -vWP.z > 4.7 && -vWP.z < 8.62) discard;
+  float u=(vWP.x+vWP.z)/0.227, v=vWP.y/0.06, r=floor(v); u+=mod(r,2.0)*0.5;
   vec2 cell=vec2(floor(u),r); float fu=fract(u), fv=fract(v);
   float s=h21(cell); vec3 c=mix(vec3(0.07,0.065,0.06),vec3(0.5,0.45,0.38),s);
   if(fu<0.02||fv<0.07) c=vec3(0.35,0.33,0.3); diffuseColor.rgb=c; }`;
-const TERRAZZO = `{ vec2 q=floor(vWP.xz*210.0); float s=h21(q); float t=h21(q+17.0);
-  vec3 c=s<0.2?vec3(0.2,0.2,0.21):(s<0.55?vec3(0.36,0.36,0.37):(s<0.88?vec3(0.5,0.5,0.49):vec3(0.66,0.65,0.63)));
-  diffuseColor.rgb=mix(c, vec3(0.42), 0.25*t); }`;
+// main bath wall tile: the exported grout-line mesh came out scrambled (a black crackle), so draw the grout here instead
+const BATHTILE = `{ if (vWP.x > 7.45 && vWP.x < 9.3 && -vWP.z > 4.7 && -vWP.z < 8.62) {
+  float u=(vWP.x - vWP.z)/0.6, v=vWP.y/0.3; vec2 f=fract(vec2(u,v)); vec2 w=fwidth(vec2(u,v))*0.75 + vec2(0.0035, 0.007);
+  float g=max(1.0-smoothstep(0.0,w.x,min(f.x,1.0-f.x)), 1.0-smoothstep(0.0,w.y,min(f.y,1.0-f.y)));
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.62,0.62,0.6), g*0.8); } }`;
+const TERRAZZO = `{ vec2 q=floor(vWP.xz*150.0); float s=h21(q); float t=h21(q+17.0);   // darker, coarser speckle, as on the video's bath floor
+  vec3 c=s<0.3?vec3(0.09,0.09,0.1):(s<0.62?vec3(0.24,0.24,0.25):(s<0.9?vec3(0.4,0.4,0.39):vec3(0.62,0.61,0.59)));
+  diffuseColor.rgb=mix(c, vec3(0.28), 0.25*t); }`;
 
 let LM = null, LMI = Math.PI, lmCPU = null, lmScale = 1;
 const matCache = new Map();
 function finish(mesh) {
   const m = mesh.material; if (!m) return;
   const n = m.name || '';
+  if (n === 'Walkthrough finish 15') { mesh.visible = false; return; }  // scrambled grout-line mesh in the main bath (see BATHTILE)
   if (matCache.has(m)) { mesh.material = matCache.get(m); return; }
   let out = m;
   if (/Window glass|north glass|glazing|Shower glass/i.test(n)) {
@@ -71,6 +86,7 @@ function finish(mesh) {
     out = new THREE.MeshBasicMaterial({ name: n, color: new THREE.Color(1.0, 0.95, 0.88).multiplyScalar(1.6) });
   } else {
     if (/strip brick/.test(n)) patterned(m, BRICK);
+    else if (/^(Finish 7|Walkthrough finish 4)$/.test(n)) patterned(m, BATHTILE);
     else if (n === 'Main Bath' || /Walkthrough finish 27|tiles · Main Bath/.test(n)) patterned(m, TERRAZZO);
     else if (/woodgrain/.test(n)) { m.color.set(0xb4b1aa); m.roughness = 0.5; }
     else if (GLOSSY.test(n)) { m.color.set(0xe6e3de); m.userData.lmBoost = 1.2; m.roughness = 0.6; }  // the mirror pass gives the gloss; a glossy base would darken the tile at grazing angles
@@ -113,8 +129,11 @@ const FloorShader = {
       float F = 0.10 + 0.62*pow(1.0-c, 4.0);
       // the reflection is added on top of an already exposed floor, so expose it here and keep it soft,
       // otherwise the reflected sky and lamps clip to white
-      vec3 rd = (1.0 - exp(-r * expo * 0.6)) * F * strength * 0.55;
-      gl_FragColor = vec4(rd * color, 1.0);
+      // blend over the floor (not add): dark frames and the dusk sky show in the reflection as in the video,
+      // instead of everything bright adding up to white
+      float a = clamp(F * strength * 0.75, 0.0, 0.9);
+      gl_FragColor = vec4(r * color, a);   // linear; the renderer's own tone mapping and exposure apply, same as the room
+      #include <tonemapping_fragment>
       #include <colorspace_fragment>
     }`,
 };
@@ -138,9 +157,12 @@ function buildFloorMirror(model) {
   const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   const k = mobile ? 0.5 : 0.75;
   floorMirror = new Reflector(geo, { shader: FloorShader, textureWidth: innerWidth * k * devicePixelRatio, textureHeight: innerHeight * k * devicePixelRatio, clipBias: 0.0005, multisample: 0, color: 0xffffff });
-  floorMirror.material.transparent = true; floorMirror.material.toneMapped = false; floorMirror.material.blending = THREE.AdditiveBlending; floorMirror.material.depthWrite = false;
+  floorMirror.material.transparent = true; floorMirror.material.toneMapped = true; floorMirror.material.blending = THREE.NormalBlending; floorMirror.material.depthWrite = false;
   floorMirror.material.uniforms.strength.value = +(Q.get('refl') || 1.6);
-  floorMirror.rotation.x = -Math.PI / 2; floorMirror.position.y = 0.009;  // above every tile (compressed positions put some tiles 4-5 mm up) floorMirror.renderOrder = 1;
+  // the mirrored camera looks up through the windows into the bright upper sky; the video's floor shows a dim purple sky there
+  { const orig = floorMirror.onBeforeRender; const SKYK = +(Q.get('reflsky') || 0.1);
+    floorMirror.onBeforeRender = function (...args) { const sc = args[1], bi = sc.backgroundIntensity; sc.backgroundIntensity = bi * SKYK; orig.apply(this, args); sc.backgroundIntensity = bi; }; }
+  floorMirror.rotation.x = -Math.PI / 2; floorMirror.position.y = 0.009;  floorMirror.renderOrder = 1;  // y 9 mm: above every tile (compressed positions put some tiles 4-5 mm up)
   scene.add(floorMirror);
 }
 
@@ -254,10 +276,10 @@ const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
 const texLoader = new THREE.TextureLoader();
 const bar = $('bar').firstElementChild;
 Promise.all([
-  fetch('scene-claude.json?v=1798174067').then((r) => r.json()),
-  new Promise((res, rej) => texLoader.load('lm-claude.jpg?v=1798174067', res, undefined, rej)),
-  new Promise((res) => texLoader.load('floor-claude.jpg?v=1798174067', res, undefined, () => res(null))),
-  new Promise((res, rej) => loader.load('b5-claude.glb?v=1798174067', res, (e) => {
+  fetch('scene-claude.json?v=1798175829').then((r) => r.json()),
+  new Promise((res, rej) => texLoader.load('lm-claude.jpg?v=1798175829', res, undefined, rej)),
+  new Promise((res) => texLoader.load('floor-claude.jpg?v=1798175829', res, undefined, () => res(null))),
+  new Promise((res, rej) => loader.load('b5-claude.glb?v=1798175829', res, (e) => {
     if (e.total) bar.style.width = (100 * e.loaded / e.total).toFixed(0) + '%';
   }, rej)),
 ]).then(([info, lm, fl, gltf]) => {
@@ -389,7 +411,7 @@ function moveWithCollision(step) {
 // ---------- auto exposure, like the phone camera in the video: meter what is in view ----------
 const meterRay = new THREE.Raycaster(); meterRay.firstHitOnly = true;
 const srgb2lin = (v) => { v /= 255; return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
-let evCur = null; const EV_C = +(Q.get('evc') || 1.9), EV_A = +(Q.get('eva') || 0.29);  // fitted to the per-shot exposures that matched the video
+let evCur = null; const EV_C = +(Q.get('evc') || 0.8), EV_A = +(Q.get('eva') || 0.647), EV_MAX = +(Q.get('evmax') || 20);  // fitted Dec 25 by measuring wall/floor colours against the video in the bedroom and living room
 function meter() {
   if (!lmCPU) return null;
   let sum = 0, n = 0;
@@ -489,7 +511,7 @@ function tick() {
   if (state.top) renderer.toneMappingExposure = 11;
   else if (!Q.has('ev') && (hintTick % 6 === 0)) {
     const L = meter();
-    if (L) { const target = THREE.MathUtils.clamp(EV_C * Math.pow(L, -EV_A), 2.5, 12); evCur = evCur == null ? target : evCur + (target - evCur) * 0.25; renderer.toneMappingExposure = evCur; window.__ev = [L, target]; }
+    if (L) { const target = THREE.MathUtils.clamp(EV_C * Math.pow(L, -EV_A), 2.5, EV_MAX); evCur = evCur == null ? target : evCur + (target - evCur) * 0.25; renderer.toneMappingExposure = evCur; window.__ev = [L, target]; }
   }
   if (!state.top && (++hintTick % 10 === 0)) {
     ray.setFromCamera({ x: 0, y: 0 }, camera); ray.far = 2.6; ray.firstHitOnly = true;
