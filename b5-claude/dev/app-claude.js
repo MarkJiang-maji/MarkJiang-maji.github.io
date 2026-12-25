@@ -28,7 +28,7 @@ const scene = new THREE.Scene();
 const ENV = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
 
 // dusk sky seen through the windows (rendered from the .blend world, stored x60)
-new THREE.TextureLoader().load('sky-claude.jpg?v=1798173996', (t) => {
+new THREE.TextureLoader().load('sky-claude.jpg?v=1798174198', (t) => {
   t.mapping = THREE.EquirectangularReflectionMapping; t.colorSpace = THREE.SRGBColorSpace;
   scene.background = t; scene.backgroundIntensity = +(Q.get('sky') || 2.4);
 });
@@ -113,8 +113,11 @@ const FloorShader = {
       float F = 0.10 + 0.62*pow(1.0-c, 4.0);
       // the reflection is added on top of an already exposed floor, so expose it here and keep it soft,
       // otherwise the reflected sky and lamps clip to white
-      vec3 rd = (1.0 - exp(-r * expo * 0.6)) * F * strength * 0.55;
-      gl_FragColor = vec4(rd * color, 1.0);
+      // blend over the floor (not add): dark frames and the dusk sky show in the reflection as in the video,
+      // instead of everything bright adding up to white
+      vec3 rd = 1.0 - exp(-r * expo * 0.9);
+      float a = clamp(F * strength * 0.42, 0.0, 0.8);
+      gl_FragColor = vec4(rd * color, a);
       #include <colorspace_fragment>
     }`,
 };
@@ -138,9 +141,9 @@ function buildFloorMirror(model) {
   const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   const k = mobile ? 0.5 : 0.75;
   floorMirror = new Reflector(geo, { shader: FloorShader, textureWidth: innerWidth * k * devicePixelRatio, textureHeight: innerHeight * k * devicePixelRatio, clipBias: 0.0005, multisample: 0, color: 0xffffff });
-  floorMirror.material.transparent = true; floorMirror.material.toneMapped = false; floorMirror.material.blending = THREE.AdditiveBlending; floorMirror.material.depthWrite = false;
+  floorMirror.material.transparent = true; floorMirror.material.toneMapped = false; floorMirror.material.blending = THREE.NormalBlending; floorMirror.material.depthWrite = false;
   floorMirror.material.uniforms.strength.value = +(Q.get('refl') || 1.6);
-  floorMirror.rotation.x = -Math.PI / 2; floorMirror.position.y = 0.009;  // above every tile (compressed positions put some tiles 4-5 mm up) floorMirror.renderOrder = 1;
+  floorMirror.rotation.x = -Math.PI / 2; floorMirror.position.y = 0.009;  floorMirror.renderOrder = 1;  // y 9 mm: above every tile (compressed positions put some tiles 4-5 mm up)
   scene.add(floorMirror);
 }
 
@@ -254,10 +257,10 @@ const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
 const texLoader = new THREE.TextureLoader();
 const bar = $('bar').firstElementChild;
 Promise.all([
-  fetch('scene-claude.json?v=1798173996').then((r) => r.json()),
-  new Promise((res, rej) => texLoader.load('lm-claude.jpg?v=1798173996', res, undefined, rej)),
-  new Promise((res) => texLoader.load('floor-claude.jpg?v=1798173996', res, undefined, () => res(null))),
-  new Promise((res, rej) => loader.load('b5-claude.glb?v=1798173996', res, (e) => {
+  fetch('scene-claude.json?v=1798174198').then((r) => r.json()),
+  new Promise((res, rej) => texLoader.load('lm-claude.jpg?v=1798174198', res, undefined, rej)),
+  new Promise((res) => texLoader.load('floor-claude.jpg?v=1798174198', res, undefined, () => res(null))),
+  new Promise((res, rej) => loader.load('b5-claude.glb?v=1798174198', res, (e) => {
     if (e.total) bar.style.width = (100 * e.loaded / e.total).toFixed(0) + '%';
   }, rej)),
 ]).then(([info, lm, fl, gltf]) => {
