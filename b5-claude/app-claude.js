@@ -34,7 +34,7 @@ const scene = new THREE.Scene();
 const ENV = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
 
 // dusk sky seen through the windows (rendered from the .blend world, stored x60)
-new THREE.TextureLoader().load('sky-claude.jpg?v=1798175829', (t) => {
+new THREE.TextureLoader().load('sky-claude.jpg?v=1798176409', (t) => {
   t.mapping = THREE.EquirectangularReflectionMapping; t.colorSpace = THREE.SRGBColorSpace;
   scene.background = t; scene.backgroundIntensity = +(Q.get('sky') || 2.4);
 });
@@ -59,8 +59,8 @@ function patterned(mat, body) {
 const BRICK = `{ if (vWP.x > 7.45 && vWP.x < 9.3 && -vWP.z > 4.7 && -vWP.z < 8.62) discard;
   float u=(vWP.x+vWP.z)/0.227, v=vWP.y/0.06, r=floor(v); u+=mod(r,2.0)*0.5;
   vec2 cell=vec2(floor(u),r); float fu=fract(u), fv=fract(v);
-  float s=h21(cell); vec3 c=mix(vec3(0.07,0.065,0.06),vec3(0.5,0.45,0.38),s);
-  if(fu<0.02||fv<0.07) c=vec3(0.35,0.33,0.3); diffuseColor.rgb=c; }`;
+  float s=h21(cell); vec3 c=s<0.35?mix(vec3(0.07),vec3(0.16),s/0.35):mix(vec3(0.3,0.3,0.29),vec3(0.72,0.71,0.69),(s-0.35)/0.65);
+  if(fu<0.02||fv<0.07) c=vec3(0.55,0.54,0.52); diffuseColor.rgb=c; }`;
 // main bath wall tile: the exported grout-line mesh came out scrambled (a black crackle), so draw the grout here instead
 const BATHTILE = `{ if (vWP.x > 7.45 && vWP.x < 9.3 && -vWP.z > 4.7 && -vWP.z < 8.62) {
   float u=(vWP.x - vWP.z)/0.6, v=vWP.y/0.3; vec2 f=fract(vec2(u,v)); vec2 w=fwidth(vec2(u,v))*0.75 + vec2(0.0035, 0.007);
@@ -87,6 +87,13 @@ function finish(mesh) {
   } else {
     if (/strip brick/.test(n)) patterned(m, BRICK);
     else if (/^(Finish 7|Walkthrough finish 4)$/.test(n)) patterned(m, BATHTILE);
+    else if (n === 'Walkthrough finish 2') {  // floor drains are dark matte steel in the video; shower frames stay chrome
+      patterned(m, `{ if (vWP.y < 0.03) diffuseColor.rgb = vec3(0.16,0.16,0.155); }`);
+      const pb = m.onBeforeCompile; m.onBeforeCompile = (sh, r) => { pb(sh, r);
+        sh.fragmentShader = sh.fragmentShader.replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n if (vWP.y < 0.03) { metalnessFactor = 0.0; roughnessFactor = 0.7; }'); };
+      const pk = m.customProgramCacheKey; m.customProgramCacheKey = () => pk() + '|drain'; }  // floor drains are dark steel in the video; shower frames stay chrome
+    else if (/^Walkthrough finish (1[89]|2[0-6])$/.test(n)) {  // balcony brick tiles: the video shows greys and charcoal, not browns
+      const l = m.color.r * 0.3 + m.color.g * 0.59 + m.color.b * 0.11; m.color.setRGB(l * 1.02, l, l * 0.97); }
     else if (n === 'Main Bath' || /Walkthrough finish 27|tiles · Main Bath/.test(n)) patterned(m, TERRAZZO);
     else if (/woodgrain/.test(n)) { m.color.set(0xb4b1aa); m.roughness = 0.5; }
     else if (GLOSSY.test(n)) { m.color.set(0xe6e3de); m.userData.lmBoost = 1.2; m.roughness = 0.6; }  // the mirror pass gives the gloss; a glossy base would darken the tile at grazing angles
@@ -98,7 +105,7 @@ function finish(mesh) {
     // back face sits a millimetre behind a finish layer (e.g. the balcony sill)
     if (!Q.has('both')) m.side = THREE.FrontSide;
     if (FLOOR && FLOOR_MATS.test(n)) addFloorLM(m);
-    const k = m.metalness > 0.4 ? 0.55 : (m.roughness < 0.3 && !GLOSSY.test(n) ? 0.12 : 0);
+    const k = n === 'Walkthrough finish 2' ? 0 : m.metalness > 0.4 ? 0.55 : (m.roughness < 0.3 && !GLOSSY.test(n) ? 0.12 : 0);
     m.envMap = k > 0 ? ENV : null; m.envMapIntensity = k;
     if (m.metalness > 0.4) m.roughness = Math.max(m.roughness, 0.3);
   }
@@ -276,10 +283,10 @@ const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
 const texLoader = new THREE.TextureLoader();
 const bar = $('bar').firstElementChild;
 Promise.all([
-  fetch('scene-claude.json?v=1798175829').then((r) => r.json()),
-  new Promise((res, rej) => texLoader.load('lm-claude.jpg?v=1798175829', res, undefined, rej)),
-  new Promise((res) => texLoader.load('floor-claude.jpg?v=1798175829', res, undefined, () => res(null))),
-  new Promise((res, rej) => loader.load('b5-claude.glb?v=1798175829', res, (e) => {
+  fetch('scene-claude.json?v=1798176409').then((r) => r.json()),
+  new Promise((res, rej) => texLoader.load('lm-claude.jpg?v=1798176409', res, undefined, rej)),
+  new Promise((res) => texLoader.load('floor-claude.jpg?v=1798176409', res, undefined, () => res(null))),
+  new Promise((res, rej) => loader.load('b5-claude.glb?v=1798176409', res, (e) => {
     if (e.total) bar.style.width = (100 * e.loaded / e.total).toFixed(0) + '%';
   }, rej)),
 ]).then(([info, lm, fl, gltf]) => {
@@ -411,7 +418,7 @@ function moveWithCollision(step) {
 // ---------- auto exposure, like the phone camera in the video: meter what is in view ----------
 const meterRay = new THREE.Raycaster(); meterRay.firstHitOnly = true;
 const srgb2lin = (v) => { v /= 255; return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
-let evCur = null; const EV_C = +(Q.get('evc') || 0.8), EV_A = +(Q.get('eva') || 0.647), EV_MAX = +(Q.get('evmax') || 20);  // fitted Dec 25 by measuring wall/floor colours against the video in the bedroom and living room
+let evCur = null; const EV_C = +(Q.get('evc') || 0.35), EV_A = +(Q.get('eva') || 0.9), EV_MAX = +(Q.get('evmax') || 20);  // fitted Dec 25 by measuring wall/floor colours against the video in the bedroom and living room
 function meter() {
   if (!lmCPU) return null;
   let sum = 0, n = 0;
