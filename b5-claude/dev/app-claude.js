@@ -28,7 +28,7 @@ const scene = new THREE.Scene();
 const ENV = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
 
 // dusk sky seen through the windows (rendered from the .blend world, stored x60)
-new THREE.TextureLoader().load('sky-claude.jpg?v=1798173292', (t) => {
+new THREE.TextureLoader().load('sky-claude.jpg?v=1798173715', (t) => {
   t.mapping = THREE.EquirectangularReflectionMapping; t.colorSpace = THREE.SRGBColorSpace;
   scene.background = t; scene.backgroundIntensity = +(Q.get('sky') || 2.4);
 });
@@ -74,13 +74,14 @@ function finish(mesh) {
     else if (n === 'Main Bath' || /Walkthrough finish 27|tiles · Main Bath/.test(n)) patterned(m, TERRAZZO);
     else if (/woodgrain/.test(n)) { m.color.set(0xb4b1aa); m.roughness = 0.5; }
     else if (GLOSSY.test(n)) { m.color.set(0xe6e3de); m.userData.lmBoost = 1.2; }
-    else if (n === 'Service Balcony' || n === 'Secondary Ensuite' || n === 'Guest Bath') { m.color.set(0x8f8a82); m.userData.lmBoost = 1.8; }
-    else if (/^(Entry \/ Living \/ Dining|Main Bedroom|Bedroom 1|Bedroom 2|Secondary Bedroom|Kitchen)$/.test(n)) { m.color.set(0xe4e1dc); m.userData.lmBoost = 2.4; }
+    else if (n === 'Service Balcony' || n === 'Secondary Ensuite' || n === 'Guest Bath') { m.color.set(0x8f8a82); m.userData.lmBoost = FLOOR ? 1.0 : 1.8; }
+    else if (/^(Entry \/ Living \/ Dining|Main Bedroom|Bedroom 1|Bedroom 2|Secondary Bedroom|Kitchen)$/.test(n)) { m.color.set(0xd2cec7); m.userData.lmBoost = FLOOR ? 1.0 : 2.4; }
     if (m.emissive && m.emissiveIntensity > 0 && m.emissive.getHex() !== 0) m.emissiveIntensity *= 0.6;
     m.lightMap = LM; m.lightMapIntensity = LMI * (m.userData.lmBoost || 1);
     // faces were turned to face the rooms before baking, so draw one side only: this ends the flicker where a
     // back face sits a millimetre behind a finish layer (e.g. the balcony sill)
     if (!Q.has('both')) m.side = THREE.FrontSide;
+    if (FLOOR && FLOOR_MATS.test(n)) addFloorLM(m);
     const k = m.metalness > 0.4 ? 0.55 : (m.roughness < 0.3 && !GLOSSY.test(n) ? 0.12 : 0);
     m.envMap = k > 0 ? ENV : null; m.envMapIntensity = k;
     if (m.metalness > 0.4) m.roughness = Math.max(m.roughness, 0.3);
@@ -164,6 +165,7 @@ function addGlare(lamps) {
 // visible gaps came out black; light them with the average of their own room's tiles instead ----------
 const GROUT_ROOMS = ['Entry / Living / Dining', 'Main Bedroom', 'Bedroom 1', 'Bedroom 2', 'Secondary Bedroom', 'Kitchen', 'Service Balcony', 'Secondary Ensuite', 'Guest Bath'];
 function lightGrout(model) {
+  if (FLOOR) return;
   const tiles = {}, bases = {};
   model.traverse((o) => {
     if (!o.isMesh) return; const n = o.material.name || '';
@@ -186,6 +188,27 @@ function lightGrout(model) {
     const mat = new THREE.MeshBasicMaterial({ name: r + ' grout', color: new THREE.Color(alb * E, alb * E * 0.98, alb * E * 0.95) });
     for (const b of bases[r]) b.material = mat;
   }
+}
+
+
+// ---------- floors light from a plan-view map: neighbouring tiles share one smooth light field ----------
+let FLOOR = null;   // { tex, box: Vector4(x0, y0, w, h), k }
+const FLOOR_MATS = /^(Grout and ceramic tiles · .*|Entry \/ Living \/ Dining|Main Bedroom|Bedroom 1|Bedroom 2|Secondary Bedroom|Kitchen|Service Balcony|Secondary Ensuite|Guest Bath|Main Bath|Walkthrough finish 27|Common hall floor dark \| claude)$/;
+function addFloorLM(mat) {
+  const prev = mat.onBeforeCompile, prevKey = mat.customProgramCacheKey;
+  mat.onBeforeCompile = (sh, r) => {
+    if (prev && prev !== THREE.Material.prototype.onBeforeCompile) prev.call(mat, sh, r);
+    sh.uniforms.floorLM = { value: FLOOR.tex }; sh.uniforms.floorBox = { value: FLOOR.box }; sh.uniforms.floorI = { value: FLOOR.k };
+    if (!/varying vec3 vWP;/.test(sh.vertexShader)) {
+      sh.vertexShader = 'varying vec3 vWP;\n' + sh.vertexShader.replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\n vWP = (modelMatrix * vec4(transformed,1.0)).xyz;');
+      sh.fragmentShader = 'varying vec3 vWP;\n' + sh.fragmentShader;
+    }
+    sh.fragmentShader = 'uniform sampler2D floorLM; uniform vec4 floorBox; uniform float floorI;\n' + sh.fragmentShader.replace('#include <lights_fragment_maps>',
+      THREE.ShaderChunk.lights_fragment_maps.replace(
+        'vec4 lightMapTexel = texture2D( lightMap, vLightMapUv );\n\t\tvec3 lightMapIrradiance = lightMapTexel.rgb * lightMapIntensity;',
+        'vec3 lightMapIrradiance;\n\t\tif (vWP.y < 0.04) { vec2 fuv = vec2((vWP.x - floorBox.x) / floorBox.z, (-vWP.z - floorBox.y) / floorBox.w);\n\t\t  lightMapIrradiance = texture2D(floorLM, fuv).rgb * floorI * lightMapIntensity / ' + LMI.toFixed(6) + '; }\n\t\telse lightMapIrradiance = texture2D( lightMap, vLightMapUv ).rgb * lightMapIntensity;'));
+  };
+  mat.customProgramCacheKey = () => (prevKey ? prevKey.call(mat) : '') + '|floorlm';
 }
 
 // ---------- viewpoints ----------
@@ -231,13 +254,16 @@ const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
 const texLoader = new THREE.TextureLoader();
 const bar = $('bar').firstElementChild;
 Promise.all([
-  fetch('scene-claude.json?v=1798173292').then((r) => r.json()),
-  new Promise((res, rej) => texLoader.load('lm-claude.jpg?v=1798173292', res, undefined, rej)),
-  new Promise((res, rej) => loader.load('b5-claude.glb?v=1798173292', res, (e) => {
+  fetch('scene-claude.json?v=1798173715').then((r) => r.json()),
+  new Promise((res, rej) => texLoader.load('lm-claude.jpg?v=1798173715', res, undefined, rej)),
+  new Promise((res) => texLoader.load('floor-claude.jpg?v=1798173715', res, undefined, () => res(null))),
+  new Promise((res, rej) => loader.load('b5-claude.glb?v=1798173715', res, (e) => {
     if (e.total) bar.style.width = (100 * e.loaded / e.total).toFixed(0) + '%';
   }, rej)),
-]).then(([info, lm, gltf]) => {
+]).then(([info, lm, fl, gltf]) => {
   views = info.cams;
+  if (fl && info.floorLM && !Q.has('nofloor')) { fl.colorSpace = THREE.SRGBColorSpace; const f = info.floorLM;
+    FLOOR = { tex: fl, box: new THREE.Vector4(f.x0, f.y0, f.w, f.h), k: Math.PI / f.scale }; }
   lm.flipY = false; lm.colorSpace = THREE.SRGBColorSpace; lm.channel = 1;
   lm.anisotropy = 4; LM = lm; LMI = Math.PI / (info.lmScale || 1);
   { const c = document.createElement('canvas'); c.width = c.height = 512; const g = c.getContext('2d');
