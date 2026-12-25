@@ -34,7 +34,7 @@ const scene = new THREE.Scene();
 const ENV = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
 
 // dusk sky seen through the windows (rendered from the .blend world, stored x60)
-new THREE.TextureLoader().load('sky-claude.jpg?v=1798176757', (t) => {
+new THREE.TextureLoader().load('sky-claude.jpg?v=1798176826', (t) => {
   t.mapping = THREE.EquirectangularReflectionMapping; t.colorSpace = THREE.SRGBColorSpace;
   scene.background = t; scene.backgroundIntensity = +(Q.get('sky') || 2.4);
 });
@@ -66,6 +66,10 @@ const BATHTILE = `{ if (vWP.x > 7.45 && vWP.x < 9.3 && -vWP.z > 4.7 && -vWP.z < 
   float u=(vWP.x - vWP.z)/0.6, v=vWP.y/0.3; vec2 f=fract(vec2(u,v)); vec2 w=fwidth(vec2(u,v))*0.75 + vec2(0.0035, 0.007);
   float g=max(1.0-smoothstep(0.0,w.x,min(f.x,1.0-f.x)), 1.0-smoothstep(0.0,w.y,min(f.y,1.0-f.y)));
   diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.62,0.62,0.6), g*0.8); } }`;
+// kitchen walls are tiled to the ceiling in the video (30 x 60 cm, pale grout)
+const KITCHENTILE = `{ float u=(vWP.x - vWP.z)/0.6, v=vWP.y/0.3; vec2 f=fract(vec2(u,v)); vec2 w=fwidth(vec2(u,v))*0.75 + vec2(0.0035, 0.007);
+  float g=max(1.0-smoothstep(0.0,w.x,min(f.x,1.0-f.x)), 1.0-smoothstep(0.0,w.y,min(f.y,1.0-f.y)));
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.66,0.65,0.62), g*0.75); }`;
 const TERRAZZO = `{ vec2 q=floor(vWP.xz*150.0); float s=h21(q); float t=h21(q+17.0);   // darker, coarser speckle, as on the video's bath floor
   vec3 c=s<0.3?vec3(0.09,0.09,0.1):(s<0.62?vec3(0.24,0.24,0.25):(s<0.9?vec3(0.4,0.4,0.39):vec3(0.62,0.61,0.59)));
   diffuseColor.rgb=mix(c, vec3(0.28), 0.25*t); }`;
@@ -87,6 +91,7 @@ function finish(mesh) {
   } else {
     if (/strip brick/.test(n)) patterned(m, BRICK);
     else if (/^(Finish 7|Walkthrough finish 4)$/.test(n)) patterned(m, BATHTILE);
+    else if (/^Kitchen (north|south east|balcony upper|balcony lower)$/.test(n)) patterned(m, KITCHENTILE);
     else if (n === 'Walkthrough finish 2') {  // floor drains are dark matte steel in the video; shower frames stay chrome
       patterned(m, `{ if (vWP.y < 0.03) diffuseColor.rgb = vec3(0.16,0.16,0.155); }`);
       const pb = m.onBeforeCompile; m.onBeforeCompile = (sh, r) => { pb(sh, r);
@@ -286,10 +291,10 @@ const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
 const texLoader = new THREE.TextureLoader();
 const bar = $('bar').firstElementChild;
 Promise.all([
-  fetch('scene-claude.json?v=1798176757').then((r) => r.json()),
-  new Promise((res, rej) => texLoader.load('lm-claude.jpg?v=1798176757', res, undefined, rej)),
-  new Promise((res) => texLoader.load('floor-claude.jpg?v=1798176757', res, undefined, () => res(null))),
-  new Promise((res, rej) => loader.load('b5-claude.glb?v=1798176757', res, (e) => {
+  fetch('scene-claude.json?v=1798176826').then((r) => r.json()),
+  new Promise((res, rej) => texLoader.load('lm-claude.jpg?v=1798176826', res, undefined, rej)),
+  new Promise((res) => texLoader.load('floor-claude.jpg?v=1798176826', res, undefined, () => res(null))),
+  new Promise((res, rej) => loader.load('b5-claude.glb?v=1798176826', res, (e) => {
     if (e.total) bar.style.width = (100 * e.loaded / e.total).toFixed(0) + '%';
   }, rej)),
 ]).then(([info, lm, fl, gltf]) => {
