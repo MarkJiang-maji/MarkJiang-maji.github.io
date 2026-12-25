@@ -34,7 +34,7 @@ const scene = new THREE.Scene();
 const ENV = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
 
 // dusk sky seen through the windows (rendered from the .blend world, stored x60)
-new THREE.TextureLoader().load('sky-claude.jpg?v=1798175370', (t) => {
+new THREE.TextureLoader().load('sky-claude.jpg?v=1798175538', (t) => {
   t.mapping = THREE.EquirectangularReflectionMapping; t.colorSpace = THREE.SRGBColorSpace;
   scene.background = t; scene.backgroundIntensity = +(Q.get('sky') || 2.4);
 });
@@ -54,7 +54,10 @@ function patterned(mat, body) {
   };
   mat.customProgramCacheKey = () => body;
 }
-const BRICK = `{ float u=(vWP.x+vWP.z)/0.227, v=vWP.y/0.06, r=floor(v); u+=mod(r,2.0)*0.5;
+// a few strips of the balcony brick sit 7 cm inside the main bath's north wall (x 7.5-9.2, y 4.8-8.6 in plan);
+// drop those so the bath's own white wall tile shows, as in the video
+const BRICK = `{ if (vWP.x > 7.45 && vWP.x < 9.3 && -vWP.z > 4.7 && -vWP.z < 8.62) discard;
+  float u=(vWP.x+vWP.z)/0.227, v=vWP.y/0.06, r=floor(v); u+=mod(r,2.0)*0.5;
   vec2 cell=vec2(floor(u),r); float fu=fract(u), fv=fract(v);
   float s=h21(cell); vec3 c=mix(vec3(0.07,0.065,0.06),vec3(0.5,0.45,0.38),s);
   if(fu<0.02||fv<0.07) c=vec3(0.35,0.33,0.3); diffuseColor.rgb=c; }`;
@@ -266,10 +269,10 @@ const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
 const texLoader = new THREE.TextureLoader();
 const bar = $('bar').firstElementChild;
 Promise.all([
-  fetch('scene-claude.json?v=1798175370').then((r) => r.json()),
-  new Promise((res, rej) => texLoader.load('lm-claude.jpg?v=1798175370', res, undefined, rej)),
-  new Promise((res) => texLoader.load('floor-claude.jpg?v=1798175370', res, undefined, () => res(null))),
-  new Promise((res, rej) => loader.load('b5-claude.glb?v=1798175370', res, (e) => {
+  fetch('scene-claude.json?v=1798175538').then((r) => r.json()),
+  new Promise((res, rej) => texLoader.load('lm-claude.jpg?v=1798175538', res, undefined, rej)),
+  new Promise((res) => texLoader.load('floor-claude.jpg?v=1798175538', res, undefined, () => res(null))),
+  new Promise((res, rej) => loader.load('b5-claude.glb?v=1798175538', res, (e) => {
     if (e.total) bar.style.width = (100 * e.loaded / e.total).toFixed(0) + '%';
   }, rej)),
 ]).then(([info, lm, fl, gltf]) => {
