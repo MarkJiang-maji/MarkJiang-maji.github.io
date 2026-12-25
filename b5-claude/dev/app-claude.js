@@ -34,7 +34,7 @@ const scene = new THREE.Scene();
 const ENV = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
 
 // dusk sky seen through the windows (rendered from the .blend world, stored x60)
-new THREE.TextureLoader().load('sky-claude.jpg?v=1798176024', (t) => {
+new THREE.TextureLoader().load('sky-claude.jpg?v=1798176206', (t) => {
   t.mapping = THREE.EquirectangularReflectionMapping; t.colorSpace = THREE.SRGBColorSpace;
   scene.background = t; scene.backgroundIntensity = +(Q.get('sky') || 2.4);
 });
@@ -105,7 +105,7 @@ function finish(mesh) {
     // back face sits a millimetre behind a finish layer (e.g. the balcony sill)
     if (!Q.has('both')) m.side = THREE.FrontSide;
     if (FLOOR && FLOOR_MATS.test(n)) addFloorLM(m);
-    const k = m.metalness > 0.4 ? 0.55 : (m.roughness < 0.3 && !GLOSSY.test(n) ? 0.12 : 0);
+    const k = n === 'Walkthrough finish 2' ? 0 : m.metalness > 0.4 ? 0.55 : (m.roughness < 0.3 && !GLOSSY.test(n) ? 0.12 : 0);
     m.envMap = k > 0 ? ENV : null; m.envMapIntensity = k;
     if (m.metalness > 0.4) m.roughness = Math.max(m.roughness, 0.3);
   }
@@ -283,10 +283,10 @@ const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
 const texLoader = new THREE.TextureLoader();
 const bar = $('bar').firstElementChild;
 Promise.all([
-  fetch('scene-claude.json?v=1798176024').then((r) => r.json()),
-  new Promise((res, rej) => texLoader.load('lm-claude.jpg?v=1798176024', res, undefined, rej)),
-  new Promise((res) => texLoader.load('floor-claude.jpg?v=1798176024', res, undefined, () => res(null))),
-  new Promise((res, rej) => loader.load('b5-claude.glb?v=1798176024', res, (e) => {
+  fetch('scene-claude.json?v=1798176206').then((r) => r.json()),
+  new Promise((res, rej) => texLoader.load('lm-claude.jpg?v=1798176206', res, undefined, rej)),
+  new Promise((res) => texLoader.load('floor-claude.jpg?v=1798176206', res, undefined, () => res(null))),
+  new Promise((res, rej) => loader.load('b5-claude.glb?v=1798176206', res, (e) => {
     if (e.total) bar.style.width = (100 * e.loaded / e.total).toFixed(0) + '%';
   }, rej)),
 ]).then(([info, lm, fl, gltf]) => {
