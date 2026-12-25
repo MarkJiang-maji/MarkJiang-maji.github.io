@@ -28,7 +28,7 @@ const scene = new THREE.Scene();
 const ENV = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
 
 // dusk sky seen through the windows (rendered from the .blend world, stored x60)
-new THREE.TextureLoader().load('sky-claude.jpg?v=1798173817', (t) => {
+new THREE.TextureLoader().load('sky-claude.jpg?v=1798173915', (t) => {
   t.mapping = THREE.EquirectangularReflectionMapping; t.colorSpace = THREE.SRGBColorSpace;
   scene.background = t; scene.backgroundIntensity = +(Q.get('sky') || 2.4);
 });
@@ -73,7 +73,7 @@ function finish(mesh) {
     if (/strip brick/.test(n)) patterned(m, BRICK);
     else if (n === 'Main Bath' || /Walkthrough finish 27|tiles · Main Bath/.test(n)) patterned(m, TERRAZZO);
     else if (/woodgrain/.test(n)) { m.color.set(0xb4b1aa); m.roughness = 0.5; }
-    else if (GLOSSY.test(n)) { m.color.set(0xe6e3de); m.userData.lmBoost = 1.2; }
+    else if (GLOSSY.test(n)) { m.color.set(0xe6e3de); m.userData.lmBoost = 1.2; m.roughness = 0.6; }  // the mirror pass gives the gloss; a glossy base would darken the tile at grazing angles
     else if (n === 'Service Balcony' || n === 'Secondary Ensuite' || n === 'Guest Bath') { m.color.set(0x8f8a82); m.userData.lmBoost = FLOOR ? 1.0 : 1.8; }
     else if (/^(Entry \/ Living \/ Dining|Main Bedroom|Bedroom 1|Bedroom 2|Secondary Bedroom|Kitchen)$/.test(n)) { m.color.set(0xd2cec7); m.userData.lmBoost = FLOOR ? 1.0 : 2.4; }
     if (m.emissive && m.emissiveIntensity > 0 && m.emissive.getHex() !== 0) m.emissiveIntensity *= 0.6;
@@ -254,10 +254,10 @@ const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
 const texLoader = new THREE.TextureLoader();
 const bar = $('bar').firstElementChild;
 Promise.all([
-  fetch('scene-claude.json?v=1798173817').then((r) => r.json()),
-  new Promise((res, rej) => texLoader.load('lm-claude.jpg?v=1798173817', res, undefined, rej)),
-  new Promise((res) => texLoader.load('floor-claude.jpg?v=1798173817', res, undefined, () => res(null))),
-  new Promise((res, rej) => loader.load('b5-claude.glb?v=1798173817', res, (e) => {
+  fetch('scene-claude.json?v=1798173915').then((r) => r.json()),
+  new Promise((res, rej) => texLoader.load('lm-claude.jpg?v=1798173915', res, undefined, rej)),
+  new Promise((res) => texLoader.load('floor-claude.jpg?v=1798173915', res, undefined, () => res(null))),
+  new Promise((res, rej) => loader.load('b5-claude.glb?v=1798173915', res, (e) => {
     if (e.total) bar.style.width = (100 * e.loaded / e.total).toFixed(0) + '%';
   }, rej)),
 ]).then(([info, lm, fl, gltf]) => {
