@@ -19,6 +19,10 @@ const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'hi
 const PR = Math.min(devicePixelRatio, mobile ? 1.75 : 2);
 renderer.setPixelRatio(PR);
 renderer.toneMapping = THREE.AgXToneMapping;
+// white balance before tone mapping: the baked lamps come out warmer than the phone video (measured wall 155/149/142 vs 173/171/167)
+{ const wb = (Q.get('wb') || '0.95,1.0,1.1').split(',').map(Number);
+  THREE.ShaderChunk.tonemapping_pars_fragment = THREE.ShaderChunk.tonemapping_pars_fragment.replace('vec3 AgXToneMapping( vec3 color ) {',
+    'vec3 AgXToneMapping( vec3 color ) {\n\tcolor *= vec3(' + wb.map((v) => v.toFixed(3)).join(',') + ');'); }
 renderer.toneMappingExposure = +(Q.get('ev') || 3.2);
 view.appendChild(renderer.domElement);
 // phones can drop the 3D context when memory runs low; say so instead of showing a frozen frame
@@ -28,7 +32,7 @@ const scene = new THREE.Scene();
 const ENV = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
 
 // dusk sky seen through the windows (rendered from the .blend world, stored x60)
-new THREE.TextureLoader().load('sky-claude.jpg?v=1798174584', (t) => {
+new THREE.TextureLoader().load('sky-claude.jpg?v=1798174697', (t) => {
   t.mapping = THREE.EquirectangularReflectionMapping; t.colorSpace = THREE.SRGBColorSpace;
   scene.background = t; scene.backgroundIntensity = +(Q.get('sky') || 2.4);
 });
@@ -260,10 +264,10 @@ const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
 const texLoader = new THREE.TextureLoader();
 const bar = $('bar').firstElementChild;
 Promise.all([
-  fetch('scene-claude.json?v=1798174584').then((r) => r.json()),
-  new Promise((res, rej) => texLoader.load('lm-claude.jpg?v=1798174584', res, undefined, rej)),
-  new Promise((res) => texLoader.load('floor-claude.jpg?v=1798174584', res, undefined, () => res(null))),
-  new Promise((res, rej) => loader.load('b5-claude.glb?v=1798174584', res, (e) => {
+  fetch('scene-claude.json?v=1798174697').then((r) => r.json()),
+  new Promise((res, rej) => texLoader.load('lm-claude.jpg?v=1798174697', res, undefined, rej)),
+  new Promise((res) => texLoader.load('floor-claude.jpg?v=1798174697', res, undefined, () => res(null))),
+  new Promise((res, rej) => loader.load('b5-claude.glb?v=1798174697', res, (e) => {
     if (e.total) bar.style.width = (100 * e.loaded / e.total).toFixed(0) + '%';
   }, rej)),
 ]).then(([info, lm, fl, gltf]) => {
@@ -395,7 +399,7 @@ function moveWithCollision(step) {
 // ---------- auto exposure, like the phone camera in the video: meter what is in view ----------
 const meterRay = new THREE.Raycaster(); meterRay.firstHitOnly = true;
 const srgb2lin = (v) => { v /= 255; return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
-let evCur = null; const EV_C = +(Q.get('evc') || 1.9), EV_A = +(Q.get('eva') || 0.29);  // fitted to the per-shot exposures that matched the video
+let evCur = null; const EV_C = +(Q.get('evc') || 2.8), EV_A = +(Q.get('eva') || 0.29);  // fitted to the per-shot exposures that matched the video
 function meter() {
   if (!lmCPU) return null;
   let sum = 0, n = 0;
