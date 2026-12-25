@@ -34,7 +34,7 @@ const scene = new THREE.Scene();
 const ENV = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
 
 // dusk sky seen through the windows (rendered from the .blend world, stored x60)
-new THREE.TextureLoader().load('sky-claude.jpg?v=1798176572', (t) => {
+new THREE.TextureLoader().load('sky-claude.jpg?v=1798176645', (t) => {
   t.mapping = THREE.EquirectangularReflectionMapping; t.colorSpace = THREE.SRGBColorSpace;
   scene.background = t; scene.backgroundIntensity = +(Q.get('sky') || 2.4);
 });
@@ -91,7 +91,7 @@ function finish(mesh) {
       patterned(m, `{ if (vWP.y < 0.03) diffuseColor.rgb = vec3(0.16,0.16,0.155); }`);
       const pb = m.onBeforeCompile; m.onBeforeCompile = (sh, r) => { pb(sh, r);
         sh.fragmentShader = sh.fragmentShader.replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n if (vWP.y < 0.03) { metalnessFactor = 0.0; roughnessFactor = 0.7; }')
-          .replace('#include <lights_fragment_maps>', '#include <lights_fragment_maps>\n if (vWP.y < 0.03) radiance *= 0.0;'); };  // keep chrome on frames and the smoke detector
+          .replace('#include <lights_fragment_maps>', '#include <lights_fragment_maps>\n if (vWP.y < 0.03) { radiance *= 0.0; iblIrradiance *= 0.0; }'); };  // keep chrome on frames and the smoke detector
       const pk = m.customProgramCacheKey; m.customProgramCacheKey = () => pk() + '|drain'; }  // floor drains are dark steel in the video; shower frames stay chrome
     else if (n === 'Walkthrough finish 17') m.color.setRGB(0.26, 0.012, 0.012);  // fire alarm box: deep red in the video, came out salmon
     else if (/^Walkthrough finish (1[89]|2[0-6])$/.test(n)) {  // balcony brick tiles: the video shows greys and charcoal, not browns
@@ -285,10 +285,10 @@ const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
 const texLoader = new THREE.TextureLoader();
 const bar = $('bar').firstElementChild;
 Promise.all([
-  fetch('scene-claude.json?v=1798176572').then((r) => r.json()),
-  new Promise((res, rej) => texLoader.load('lm-claude.jpg?v=1798176572', res, undefined, rej)),
-  new Promise((res) => texLoader.load('floor-claude.jpg?v=1798176572', res, undefined, () => res(null))),
-  new Promise((res, rej) => loader.load('b5-claude.glb?v=1798176572', res, (e) => {
+  fetch('scene-claude.json?v=1798176645').then((r) => r.json()),
+  new Promise((res, rej) => texLoader.load('lm-claude.jpg?v=1798176645', res, undefined, rej)),
+  new Promise((res) => texLoader.load('floor-claude.jpg?v=1798176645', res, undefined, () => res(null))),
+  new Promise((res, rej) => loader.load('b5-claude.glb?v=1798176645', res, (e) => {
     if (e.total) bar.style.width = (100 * e.loaded / e.total).toFixed(0) + '%';
   }, rej)),
 ]).then(([info, lm, fl, gltf]) => {
