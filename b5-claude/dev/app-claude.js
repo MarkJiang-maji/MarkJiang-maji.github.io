@@ -34,7 +34,7 @@ const scene = new THREE.Scene();
 const ENV = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
 
 // dusk sky seen through the windows (rendered from the .blend world, stored x60)
-new THREE.TextureLoader().load('sky-claude.jpg?v=1798175920', (t) => {
+new THREE.TextureLoader().load('sky-claude.jpg?v=1798176024', (t) => {
   t.mapping = THREE.EquirectangularReflectionMapping; t.colorSpace = THREE.SRGBColorSpace;
   scene.background = t; scene.backgroundIntensity = +(Q.get('sky') || 2.4);
 });
@@ -87,7 +87,11 @@ function finish(mesh) {
   } else {
     if (/strip brick/.test(n)) patterned(m, BRICK);
     else if (/^(Finish 7|Walkthrough finish 4)$/.test(n)) patterned(m, BATHTILE);
-    else if (n === 'Walkthrough finish 2') patterned(m, `{ if (vWP.y < 0.03) diffuseColor.rgb *= 0.3; }`);  // floor drains are dark steel in the video; shower frames stay chrome
+    else if (n === 'Walkthrough finish 2') {  // floor drains are dark matte steel in the video; shower frames stay chrome
+      patterned(m, `{ if (vWP.y < 0.03) diffuseColor.rgb = vec3(0.16,0.16,0.155); }`);
+      const pb = m.onBeforeCompile; m.onBeforeCompile = (sh, r) => { pb(sh, r);
+        sh.fragmentShader = sh.fragmentShader.replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n if (vWP.y < 0.03) { metalnessFactor = 0.0; roughnessFactor = 0.7; }'); };
+      const pk = m.customProgramCacheKey; m.customProgramCacheKey = () => pk() + '|drain'; }  // floor drains are dark steel in the video; shower frames stay chrome
     else if (/^Walkthrough finish (1[89]|2[0-6])$/.test(n)) {  // balcony brick tiles: the video shows greys and charcoal, not browns
       const l = m.color.r * 0.3 + m.color.g * 0.59 + m.color.b * 0.11; m.color.setRGB(l * 1.02, l, l * 0.97); }
     else if (n === 'Main Bath' || /Walkthrough finish 27|tiles · Main Bath/.test(n)) patterned(m, TERRAZZO);
@@ -279,10 +283,10 @@ const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
 const texLoader = new THREE.TextureLoader();
 const bar = $('bar').firstElementChild;
 Promise.all([
-  fetch('scene-claude.json?v=1798175920').then((r) => r.json()),
-  new Promise((res, rej) => texLoader.load('lm-claude.jpg?v=1798175920', res, undefined, rej)),
-  new Promise((res) => texLoader.load('floor-claude.jpg?v=1798175920', res, undefined, () => res(null))),
-  new Promise((res, rej) => loader.load('b5-claude.glb?v=1798175920', res, (e) => {
+  fetch('scene-claude.json?v=1798176024').then((r) => r.json()),
+  new Promise((res, rej) => texLoader.load('lm-claude.jpg?v=1798176024', res, undefined, rej)),
+  new Promise((res) => texLoader.load('floor-claude.jpg?v=1798176024', res, undefined, () => res(null))),
+  new Promise((res, rej) => loader.load('b5-claude.glb?v=1798176024', res, (e) => {
     if (e.total) bar.style.width = (100 * e.loaded / e.total).toFixed(0) + '%';
   }, rej)),
 ]).then(([info, lm, fl, gltf]) => {
